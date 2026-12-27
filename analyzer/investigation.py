@@ -156,7 +156,8 @@ class Case:
                         yield {"source": name, "record": item}
             return
         if cmd == "process":
-            for name in ("pslist", "psscan", "cmdline", "netscan", "netstat", "malfind"):
+            for name in ("pslist", "psscan", "psxview", "cmdline", "netscan", "netstat", "malfind",
+                         "getsids", "privileges"):
                 for r in self.records(name):
                     if selected(r.get("PID")):
                         yield {"source": name, "record": r}
@@ -164,13 +165,15 @@ class Case:
                 if selected(a["evidence"].get("pid")):
                     yield {"source": "findings", "record": a}
             return
-        required = {"processes": ("pslist",),
+        required = {"processes": ("pslist", "pstree", "psscan", "psxview"),
                     "network": ("netscan", "netstat"), "timeline": ("pslist", "netscan", "netstat")}
         if not any(n in self.files for n in required[cmd]):
             raise ValueError("Missing exports: " + " or ".join(required[cmd]))
         if cmd == "processes":
             flagged = {str(a["evidence"].get("pid")) for a in self.alerts}
-            for row in self.records("pslist"):
+            for row in pivots.inventory(self):
+                if args.orphans and row["parent_state"] != "orphan":
+                    continue
                 if not args.suspicious or str(row.get("PID")) in flagged:
                     yield row
         elif cmd == "network":
@@ -214,13 +217,13 @@ def views(parser):
         "detector": "Read one detector's findings and reasons.",
         "plugin": "Read a Volatility export, including records without alerts.",
         "findings": "Review alerts in descending score order.",
-        "processes": "List active processes from pslist.",
+        "processes": "List process sightings from pstree, pslist, psscan and psxview.",
         "process": "Open a PID overview, or use --pid for detailed records.",
         **{key: "Inspect PID records from " + ", ".join(names) + "."
            for key, names in pivots.PIVOTS.items()},
         **{key: "Find matching processes in " + ", ".join(names) + "."
            for key, names in pivots.REVERSE.items()},
-        "tree": "Browse the Volatility process tree.",
+        "tree": "Browse process lineage and unresolved parents.",
         "network": "Show sockets from netscan and netstat.",
         "timeline": "Order process and socket timestamps in UTC.",
         "search": "Find literal text in alerts and exported records.",
@@ -239,6 +242,7 @@ def views(parser):
         if name in ("findings", "detector"):
             p.add_argument("--severity", type=str.lower, help="Exact risk level, e.g. high")
         if name == "processes":
+            p.add_argument("--orphans", action="store_true", help="Only processes with a missing nonzero parent PID")
             p.add_argument("--suspicious", action="store_true", help="Only PIDs with alerts")
         if name == "search":
             p.add_argument("term", help="Literal text, quoted if it contains spaces")
@@ -323,8 +327,8 @@ def display(case, args, *, interactive=False):
         print("No matching records on this page.")
         return
     if args.view != "search":
-        if args.view == "tree" and "pstree" not in case.files:
-            print("Inferred from PID/PPID. Parentage may be ambiguous.")
+        if args.view == "tree":
+            print("Inferred from PID/PPID and timestamps. Check unresolved parent links.")
         if args.view in pivots.PIVOTS or args.view in pivots.REVERSE:
             pivots.render(args.view, page[:args.limit])
         else:

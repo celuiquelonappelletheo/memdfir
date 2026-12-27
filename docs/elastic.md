@@ -72,14 +72,17 @@ Each bulk action uses an explicit document ID. The ID combines a SHA-256 digest 
 ## Process pivot
 
 1. Open **Memory DFIR - Process pivot** in Kibana. Set the time range to include both capture and analysis times.
-2. Narrow the case and host. The selector lists ten rows per page, up to 1,000 distinct case, host, PID and name combinations from the normalized process index. Use a narrower filter if the limit is reached.
-3. Click the PID line to filter all three tables. Expand an evidence row to inspect the original fields. Compare names and timestamps before attributing a record to a process.
-4. Remove the process filter chip before selecting another PID. The dashboard does not distinguish runs that reuse the same case, host and PID.
+2. Narrow to one case and host. The process selector and the Investigation tree combine PsTree, PsList, PsScan and PsXView. Each page contains ten process instances. Select **Orphans only** before filtering by PID. Missing parents are relative to the current time range and filters. Links are followed for up to 16 generations.
+3. Click a process. In **Network connections and listeners**, inspect NetScan and NetStat records with local and remote addresses, ports, protocol and state. A listener is not an outbound connection. The count includes duplicate observations from different plugins.
+4. Review **Token SIDs** and **Token privileges**. The user label is a SID-based candidate, not a confirmed owner. The enabled count excludes privileges that are merely present. A dash means no matching evidence. These three panels require raw ingestion in addition to normalized process records.
+5. Remove the process filter chip before selecting another PID. Reused PIDs and multiple runs can share a case and host. Compare timestamps and names. The PID filter includes all matching lifetimes.
+
+Each Vega source requests up to 10,000 rows. Narrow filters when the limit is reached. For exact counts in larger investigations, use the local CLI.
 
 The selector uses [Kibana's Vega filter function](https://www.elastic.co/docs/explore-analyze/visualize/custom-visualizations-with-vega). It requires normalized process data. For a raw-only run, use KQL instead.
 
 Open an image investigation, select a process with `process 4242`, then type `kibana`. In a script, use `memdfir investigate --case CASE-042 kibana --pid 4242`. The command only prints KQL. Paste it into Discover with the `memory-dfir-all` data view or the **Memory DFIR - Process pivot** dashboard.
 
-The dashboard adds three saved searches for findings, normalized process records and raw plugin evidence. The filter combines case and host with `process.pid`, `raw.PID` and `raw.Pid`. Set the time picker to include capture and analysis times. Multiple runs or reused PIDs can share these fields. Nested rows stored as serialized raw children are not searchable by their own PID.
+The dashboard also includes searches for findings, normalized process records and raw plugin evidence. The filter combines case and host with `process.pid`, `raw.PID` and `raw.Pid`. Set the time picker to include capture and analysis times. Multiple runs or reused PIDs can share these fields. Nested rows stored as serialized raw children are not searchable by their own PID.
 
 Preview the updated bundle with `memdfir elk setup-dashboards --dry-run` before importing. The standard setup command can replace objects with matching IDs. Test in an isolated space and back up customizations first. Existing installations can use the generated query in Discover without importing dashboards.

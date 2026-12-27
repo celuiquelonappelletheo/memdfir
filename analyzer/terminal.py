@@ -60,7 +60,8 @@ def suggestions(parser, case, line):
     elif words[-1] == "--severity":
         options = sorted({a["risk"].lower() for a in case.alerts})
     elif words == ["process"] and not prefix.startswith("-"):
-        options = sorted({str(r["PID"]) for r in case.records("pslist") if "PID" in r}
+        options = sorted({str(r["PID"]) for r in case.records("pslist", "psscan", "pstree", "psxview")
+                          if "PID" in r}
                          | {str(a["evidence"]["pid"]) for a in case.alerts
                             if a["evidence"].get("pid") is not None})
     elif words[-1] == "--pid":
@@ -131,6 +132,14 @@ def evidence(rows):
         elif source in ("netscan", "netstat"):
             table(["PID", "OWNER", "PROTO", "LOCAL", "REMOTE", "STATE"],
                   [socket_row(r) for r in records])
+        elif source == "getsids":
+            table(["PID", "SID", "NAME"], [(r.get("PID"), r.get("SID"), r.get("Name")) for r in records])
+        elif source == "privileges":
+            table(["PID", "PRIVILEGE", "ATTRIBUTES"],
+                  [(r.get("PID"), r.get("Privilege"), r.get("Attributes")) for r in records])
+        elif source == "psxview":
+            table(["PID", "NAME", "PSLIST", "PSSCAN"],
+                  [(r.get("PID"), r.get("Name"), r.get("pslist"), r.get("psscan")) for r in records])
         elif source == "cmdline":
             table(["PROCESS", "COMMAND LINE"], [(r.get("Process"), r.get("Args")) for r in records])
         elif source == "malfind":
@@ -167,9 +176,11 @@ def render(view, rows):
         table(["RISK", "SCORE", "DETECTOR", "INDICATOR"],
               [(a["risk"], a["score"], a["_meta"]["detector"], a["indicator"]) for a in rows], 0)
     elif view in ("processes", "tree"):
-        table(["PROCESS", "PID", "PPID", "CREATED"],
+        table(["PROCESS", "PID", "PPID", "CREATED", "PARENT / SOURCES"],
               [("  " * r.get("depth", 0) + str(r.get("ImageFileName")) + ("  < selected" if r.get("selected") else ""), r.get("PID"),
-                r.get("PPID"), r.get("CreateTime")) for r in rows])
+                r.get("PPID"), r.get("CreateTime"),
+                r["parent_state"] + (" / PID reused" if r["reused"] else "") +
+                " / " + ",".join(r["sources"])) for r in rows])
     elif view == "network":
         table(["SOURCE", "PID", "OWNER", "PROTO", "LOCAL", "REMOTE", "STATE"],
               [(r["source"], *socket_row(r)) for r in rows])

@@ -1,10 +1,11 @@
 """Read-only process pivots over one investigation's saved records."""
 from collections import Counter, defaultdict
+from datetime import datetime
 from ipaddress import ip_address
 from pathlib import PureWindowsPath
 import re
 
-from analyzer.terminal import clean, table
+from analyzer.terminal import clean, socket_row, table
 
 
 PIVOTS = {
@@ -28,39 +29,89 @@ def pid_of(record):
     return record.get("PID", record.get("Pid"))
 
 
+def inventory(case):
+    """Combine process sightings while retaining distinct start times for a PID."""
+    sources = ("pstree", "pslist", "psscan", "psxview")
+    if not any(n in case.files for n in sources):
+        raise ValueError("Missing exports: pstree, pslist, psscan or psxview")
+    entries = {}
+    by_pid = defaultdict(list)
+    for source in sources:
+        for record in case.records(source):
+            pid = str(pid_of(record))
+            if not pid.isascii() or not pid.isdecimal() or int(pid) == 0:
+                continue
+            start = record.get("CreateTime")
+            key = (pid, start)
+            if source == "psxview" and by_pid[pid]:
+                for item in by_pid[pid]:
+                    if source not in item["sources"]:
+                        item["sources"].append(source)
+                continue
+            if key not in entries:
+                row = {k: v for k, v in record.items() if k != "__children"}
+                row["PID"] = int(pid)
+                row["ImageFileName"] = row.get("ImageFileName") or row.get("Name") or "unknown"
+                row["sources"] = []
+                entries[key] = row
+                by_pid[pid].append(row)
+            if source not in entries[key]["sources"]:
+                entries[key]["sources"].append(source)
+
+    for (pid, _), row in entries.items():
+        row["reused"] = len(by_pid[pid]) > 1
+        parent = str(row.get("PPID"))
+        candidates = by_pid.get(parent, [])
+        if parent == "0":
+            state = "root"
+        elif not parent.isdecimal():
+            state = "unknown"
+        elif not candidates:
+            state = "orphan"
+        elif len(candidates) != 1 or parent == pid:
+            state = "ambiguous"
+        else:
+            state = "linked"
+            created = row.get("CreateTime")
+            started = candidates[0].get("CreateTime")
+            exited = candidates[0].get("ExitTime")
+            if created and (started or exited):
+                try:
+                    child_time = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                    if ((started and datetime.fromisoformat(started.replace("Z", "+00:00")) > child_time)
+                            or (exited and datetime.fromisoformat(exited.replace("Z", "+00:00")) < child_time)):
+                        state = "time conflict"
+                except (TypeError, ValueError, AttributeError):
+                    state = "ambiguous"
+        row["parent_state"] = state
+    # Equal creation timestamps cannot rule out a cycle in recovered PPIDs.
+    # Detach cycle members, retaining their descendants and original PPIDs.
+    visited = set()
+    for row in entries.values():
+        chain = set()
+        while row["parent_state"] == "linked" and id(row) not in visited:
+            if id(row) in chain:
+                member = row
+                while member["parent_state"] == "linked":
+                    member["parent_state"] = "cycle"
+                    member = by_pid[str(member["PPID"])][0]
+                break
+            chain.add(id(row))
+            row = by_pid[str(row["PPID"])][0]
+        visited.update(chain)
+    return list(entries.values())
+
+
 def tree(case, pid):
-    """Keep distinct occurrences of reused PIDs separate in the recorded tree."""
-    nodes = []
+    nodes = inventory(case)
     parents = {}
     children = defaultdict(list)
-
-    def visit(row, parent=None):
-        i = len(nodes)
-        nodes.append({k: v for k, v in row.items() if k != "__children"})
-        if parent is not None:
+    index = {str(r["PID"]): i for i, r in enumerate(nodes)}
+    for i, row in enumerate(nodes):
+        if row["parent_state"] == "linked":
+            parent = index[str(row["PPID"])]
             parents[i] = parent
             children[parent].append(i)
-        for child in row.get("__children") or []:
-            visit(child, i)
-
-    if "pstree" in case.files:
-        from analyzer.investigation import read_json
-        for row in read_json(case.files["pstree"]):
-            visit(row)
-    else:
-        source = next((p for p in ("pslist", "psscan") if p in case.files), None)
-        if not source:
-            raise ValueError("Missing exports: pstree, pslist or psscan")
-        by_pid = defaultdict(list)
-        for row in case.records(source):
-            by_pid[str(row["PID"])].append(len(nodes))
-            nodes.append({k: v for k, v in row.items() if k != "__children"})
-        for i, row in enumerate(nodes):
-            candidates = by_pid.get(str(row.get("PPID")), [])
-            if len(candidates) == 1 and candidates[0] != i:
-                parent = candidates[0]
-                parents[i] = parent
-                children[parent].append(i)
 
     matches = {i for i, row in enumerate(nodes) if pid is not None and str(row.get("PID")) == str(pid)}
     visible = set(range(len(nodes))) if pid is None else set()
@@ -102,7 +153,7 @@ def overview(case, pid):
 
     if pid < 0:
         raise ValueError("Use a non-negative PID")
-    inventory = ("pstree", "pslist", "psscan")
+    inventory = ("pstree", "pslist", "psscan", "psxview")
     groups = {**PIVOTS, "network": REVERSE["ip"]}
     counts = Counter()
     identities = []
@@ -111,7 +162,8 @@ def overview(case, pid):
         for row in case.records(source):
             if str(pid_of(row)) == str(pid):
                 counts[source] += 1
-                identities.append((source, row))
+                if source != "psxview" or not identities:
+                    identities.append((source, row if source != "psxview" else {**row, "ImageFileName": row.get("Name")}))
     for source in dict.fromkeys(p for sources in groups.values() for p in sources):
         match = case.process_index.summary(case, source, pid)
         if match:
@@ -161,7 +213,43 @@ def overview(case, pid):
         info.append(Text("Conflicting records. Check for PID reuse before attributing evidence.", style="yellow"))
     else:
         info.append(Text("PID matches may include reused PIDs. Check timestamps and names.", style="dim"))
+    # GetSIDs provides users and groups in the same list. Never promote
+    # a group to the process owner when token order is unavailable.
+    def for_pid(*plugins):
+        return [r for r in case.records(*plugins) if str(pid_of(r)) == str(pid)]
+
+    sid_rows = for_pid("getsids")
+    users = {r["SID"]: r.get("Name") or r["SID"] for r in sid_rows
+             if re.fullmatch(r"S-1-5-(18|19|20|(90|96)-0-[0-9]+|21-[0-9]+-[0-9]+-[0-9]+-(50[01]|[1-9][0-9]{3,}))",
+                             str(r.get("SID")))}
+    if len(users) == 1 and len(names) <= 1 and len({r.get("CreateTime") for _, r in identities}) <= 1:
+        sid, label = next(iter(users.items()))
+        account = safe(label) if label == sid else safe(f"{label} ({sid})")
+    else:
+        account = "ambiguous" if users else "unresolved"
+    info.append(Text("Likely user   " + account + "   | sids"))
+    rights = for_pid("privileges")
+    if rights:
+        enabled = sorted({safe(r["Privilege"]) for r in rights
+                          if "Enabled" in str(r.get("Attributes")).split(",") and r.get("Privilege")})
+        present = {r.get("Privilege") for r in rights if "Present" in str(r.get("Attributes")).split(",")}
+        info.append(Text(f"Privileges    {len(enabled)} enabled / {len(present)} present   | privileges"))
+        if enabled:
+            info.append(Text("Enabled       " + ", ".join(enabled[:4]) + (" ..." if len(enabled) > 4 else "")))
+    else:
+        info.append(Text("Privileges    No matching privilege records", style="dim"))
     panel("PROCESS", Group(*info))
+    connections = [(plugin, socket_row(row)) for plugin in REVERSE["ip"] for row in for_pid(plugin)]
+    network = []
+    if connections:
+        connections.sort(key=lambda item: str(item[1][-1]).upper() != "ESTABLISHED")
+        for plugin, (_, owner, proto, local, remote, state) in connections[:4]:
+            network.append(Text(safe(f"{plugin}  {owner or '-'}  {proto or '-'}  {local} -> {remote}  {state or '-'}")))
+        network.append(Text(f"network  |  {len(connections)} rows, including possible duplicates  |  ip <address>", style="dim"))
+    else:
+        network.append(Text("No matching sockets." if any(k in case.files for k in REVERSE["ip"])
+                            else "Network exports unavailable.", style="dim"))
+    panel("NETWORK", Group(*network))
 
     branch = list(tree(case, pid)) if any(n in case.files for n in inventory) else []
     forest = Tree("", hide_root=True, guide_style="dim")
@@ -178,6 +266,10 @@ def overview(case, pid):
             depth = min(row["depth"], len(stack) - 1)
             del stack[depth + 1:]
             label = Text(safe(f"{row.get('ImageFileName', '?')} ({row.get('PID')})"))
+            if row["parent_state"] in ("orphan", "time conflict", "ambiguous", "cycle"):
+                label.append(safe(f"  [{row['parent_state']} PPID {row.get('PPID')}]"), style="yellow")
+            if row["reused"]:
+                label.append("  [PID reused]", style="yellow")
             if row["selected"]:
                 label.append("  < SELECTED")
                 label.stylize("bold green")

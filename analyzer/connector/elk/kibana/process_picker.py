@@ -1,16 +1,8 @@
 """Kibana Vega process selector. No external requests or generated URLs."""
 
 
-def picker_spec():
-    # Keep case and host in the same bucket as PID. Separately chosen filters
-    # could silently match processes belonging to other investigations.
-    fields = {"case_id": "case.id", "host": "host.id", "pid": "process.pid",
-              "image": "process.name"}
-    buckets = [{key: {"terms": {"field": field}}} for key, field in fields.items()]
-    query = {
-        "size": 0,
-        "aggs": {"processes": {"composite": {"size": 1000, "sources": buckets}}},
-    }
+def picker_layout():
+    """Common click behavior and pagination for the two inventory views."""
     selection = (
         "kibanaAddFilter({bool: {filter: ["
         "{term: {'case.id': selected.case_id}}, {term: {'host.id': selected.host}}], "
@@ -41,11 +33,6 @@ def picker_spec():
                                                "update": "selected ? " + selection + " : null"}]},
         ],
         "data": [
-            {"name": "rows",
-             "url": {"%context%": True, "%timefield%": "@timestamp",
-                     "index": "memory-dfir-process", "body": query},
-             "format": {"property": "aggregations.processes.buckets"},
-             "transform": [{"type": "window", "ops": ["row_number"], "as": ["position"]}]},
             {"name": "visible", "source": "rows", "transform": [
                 {"type": "filter", "expr": "datum.position > page*10 && datum.position <= (page+1)*10"}]},
         ],
@@ -53,9 +40,9 @@ def picker_spec():
             *controls,
             {"type": "text", "encode": {"update": {
                 "x": {"value": 165}, "y": {"value": 20}, "fill": {"value": "#758399"},
-                "text": {"signal": "length(data('rows')) ? 'Page ' + (page+1) + "
+                "text": {"signal": "length(data('rows')) ? length(data('rows')) + ' processes   Page ' + (page+1) + "
                                    "'  /  ' + ceil(length(data('rows'))/10) + "
-                                   "(length(data('rows')) == 1000 ? '   Limit reached: narrow filters' : '') "
+                                   "(length(data('sightings')) >= 10000 ? '   Limit reached: narrow filters' : '') "
                                    ": 'No processes. Check case and time range.'"}}}},
             {"name": "processRow", "type": "text", "from": {"data": "visible"},
              "encode": {"update": {

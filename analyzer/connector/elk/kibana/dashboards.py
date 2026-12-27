@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from analyzer.connector.elk.kibana.client import KibanaClient
-from analyzer.connector.elk.kibana.process_picker import picker_spec
+from analyzer.connector.elk.kibana.process_tree import process_spec
 
 
 ASSETS_DIR     = Path(__file__).parent / "assets"
@@ -202,140 +202,8 @@ CATEGORY_STACKED_SPEC = {
 }
 
 
-# === Process tree: dashboard-friendly Vega spec (built inline) =============
-#
-# The original assets/pstree_vega.json uses fixed width/height + UI signal
-# bindings (checkbox/radio/select). Those bindings render fine in standalone
-# Vega visualizations but break when embedded as a dashboard panel because
-# Kibana doesn't expose the binding controls and the `size: [signal:height,
-# signal:width-250]` reference yields undefined values at first render.
-#
-# This builder produces a fixed-size spec (1500x900) with no UI controls,
-# which Kibana scales down via autosize:fit-x to the panel container.
-
 def _pstree_dashboard_spec() -> dict:
-    return {
-        "$schema": "https://vega.github.io/schema/vega/v5.json",
-        "description": "Memory DFIR - process tree reconstruction (dashboard-friendly)",
-        "width": 1500,
-        "height": 900,
-        "padding": 5,
-        "autosize": {"type": "fit-x", "contains": "padding"},
-
-        "data": [
-            {
-                "name": "raw",
-                "url": {
-                    "%context%": True,
-                    "%timefield%": "@timestamp",
-                    "index": PROCESS_INDEX,
-                    "body": {
-                        "size": 10000,
-                        "_source": [
-                            "process.pid", "process.name",
-                            "process.entity_id", "process.parent.entity_id",
-                            "process.executable", "process.command_line",
-                            "volatility.pstree.depth",
-                            "volatility.pstree.tree_path",
-                            "host.id", "case.id",
-                        ],
-                        "query": {
-                            "bool": {
-                                "filter": [
-                                    {"term": {"event.dataset": "volatility.pstree"}}
-                                ]
-                            }
-                        },
-                    },
-                },
-                "format": {"property": "hits.hits"},
-                "transform": [
-                    {"type": "formula", "as": "id",
-                     "expr": "datum._source['process.entity_id']"},
-                    {"type": "formula", "as": "parent",
-                     "expr": "datum._source['process.parent.entity_id']"},
-                    {"type": "formula", "as": "name",
-                     "expr": "datum._source['process.name']"},
-                    {"type": "formula", "as": "pid",
-                     "expr": "datum._source['process.pid']"},
-                    {"type": "formula", "as": "path",
-                     "expr": "datum._source['process.executable']"},
-                    {"type": "formula", "as": "cmd",
-                     "expr": "datum._source['process.command_line']"},
-                    {"type": "formula", "as": "treepath",
-                     "expr": "datum._source['volatility.pstree.tree_path']"},
-                    # Drop orphans whose parent is not present in the dataset.
-                    {"type": "filter", "expr": "datum.id != null"},
-                ],
-            },
-            {
-                "name": "tree",
-                "source": "raw",
-                "transform": [
-                    {"type": "stratify", "key": "id", "parentKey": "parent"},
-                    {"type": "tree",
-                     "method": "tidy",
-                     "size": [900, 1250],
-                     "as": ["y", "x", "depth", "children"]},
-                ],
-            },
-            {
-                "name": "links",
-                "source": "tree",
-                "transform": [
-                    {"type": "treelinks"},
-                    {"type": "linkpath",
-                     "orient": "horizontal",
-                     "shape": "diagonal"},
-                ],
-            },
-        ],
-
-        "scales": [
-            {
-                "name": "color",
-                "type": "ordinal",
-                "domain": {"data": "tree", "field": "depth"},
-                "range": {"scheme": "category10"},
-            }
-        ],
-
-        "marks": [
-            {"type": "path", "from": {"data": "links"},
-             "encode": {"update": {
-                 "path": {"field": "path"},
-                 "stroke": {"value": "#cccccc"},
-                 "strokeWidth": {"value": 1.2},
-             }}},
-            {"type": "symbol", "from": {"data": "tree"},
-             "encode": {
-                 "enter": {"size": {"value": 110}, "stroke": {"value": "#222"}},
-                 "update": {
-                     "x": {"field": "x"}, "y": {"field": "y"},
-                     "fill": {"scale": "color", "field": "depth"},
-                     "tooltip": {
-                         "signal": "{title: datum.name, PID: datum.pid, "
-                                    "Path: datum.path, Cmd: datum.cmd, "
-                                    "TreePath: datum.treepath}"
-                     },
-                 },
-             }},
-            {"type": "text", "from": {"data": "tree"},
-             "encode": {
-                 "enter": {
-                     "text": {"signal": "datum.name + ' (' + datum.pid + ')'"},
-                     "fontSize": {"value": 10},
-                     "baseline": {"value": "middle"},
-                 },
-                 "update": {
-                     "x": {"field": "x"}, "y": {"field": "y"},
-                     "dx": {"signal": "datum.children ? -10 : 10"},
-                     "align": {"signal": "datum.children ? 'right' : 'left'"},
-                     "fill": {"value": "#111"},
-                 },
-             }},
-        ],
-    }
+    return process_spec(tree=True)
 
 
 def _read_pstree_spec_dashboard_friendly() -> dict:
@@ -553,10 +421,28 @@ def build_investigation_bundle() -> list[dict]:
         {"type": "search", "ref_id": "md-search-persistence",
          "x": 24, "y": 57, "w": 24, "h": 16, "title": "Persistence alerts"},
 
-        # Row 4 (h=30): full-width process tree
+        # Full-width process tree and PID evidence
         {"type": "visualization", "ref_id": "md-viz-pstree",
-         "x": 0,  "y": 73, "w": 48, "h": 30, "title": "Process tree"},
+         "x": 0, "y": 73, "w": 48, "h": 16, "title": "Process tree | Select a PID to filter evidence"},
     ]
+    evidence = [
+        ("sockets", "Network connections and listeners",
+         'event.dataset: ("volatility.netscan_raw" or "volatility.netstat_raw")',
+         ["raw.Owner", "raw.Proto", "raw.LocalAddr", "raw.LocalPort", "raw.ForeignAddr",
+          "raw.ForeignPort", "raw.State", "raw.Created"]),
+        ("accounts", "Token SIDs | Accounts and groups",
+         'event.dataset: "volatility.getsids_raw"', ["raw.Process", "raw.Name", "raw.SID"]),
+        ("privileges", "Token privileges | Check Enabled in Attributes",
+         'event.dataset: "volatility.privileges_raw" and raw.Attributes: Present*',
+         ["raw.Process", "raw.Privilege", "raw.Attributes", "raw.Description"]),
+    ]
+    for i, (key, title, query, fields) in enumerate(evidence):
+        search_id = "md-search-pivot-" + key
+        objs.append(_saved_search(search_id, title, "memory-dfir-all",
+                                  ["case.id", "host.id", "raw.PID", *fields, "event.dataset"],
+                                  [["@timestamp", "desc"]], kql_query=query))
+        panels.append({"type": "search", "ref_id": search_id, "x": 0, "y": 89 + i * 16,
+                       "w": 48, "h": 16, "title": title})
 
     objs.append(_dashboard(
         "md-dashboard-investigation",
@@ -567,10 +453,13 @@ def build_investigation_bundle() -> list[dict]:
     ))
     # All panels share one data view so a single KQL filter scopes the evidence.
     picker_id = "md-viz-process-picker"
-    objs.append(_vega_viz(picker_id, "Select a process", picker_spec(),
+    objs.append(_vega_viz(picker_id, "Select a process", process_spec(),
                           "Filter all panels by case, host and PID. Remove the filter to switch."))
     panels = [{"type": "visualization", "ref_id": picker_id, "x": 0, "y": 0, "w": 48, "h": 16,
                "title": "Select a PID | Remove the process filter to switch"}]
+    for key, title, _, _ in evidence:
+        panels.append({"type": "search", "ref_id": "md-search-pivot-" + key, "x": 0,
+                       "y": len(panels) * 16, "w": 48, "h": 16, "title": title})
     for key, title, query, fields in [
         ("findings", "Detector findings", "memory_dfir.detector: *",
          ["memory_dfir.detector", "memory_dfir.score", "memory_dfir.indicator"]),

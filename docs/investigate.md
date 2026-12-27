@@ -50,13 +50,13 @@ kibana
 home
 ```
 
-`process 4242` selects a PID and shows inventory sources, command line, parent, children and the number of findings. The process explorer always shows four panels, including in redirected output. PROCESS lists observed identity details. PROCESS TREE marks the selected PID and previews up to 12 rows. FINDINGS ranks the top three matches by score. ARTIFACTS counts rows across the available exports for each command. A dash means no relevant export is available. Zero means the available exports contain no matching rows. Use `tree` or `findings` for the full results.
+`process 4242` selects a PID and shows inventory sources, command line, parent, children and the number of findings. The process explorer shows five panels, including in redirected output. PROCESS lists observed identity details and token privilege counts. NETWORK previews up to four socket observations, prioritizing established connections. Use `network` to see the rest. PROCESS TREE marks the selected PID and previews up to 12 rows. FINDINGS ranks the top three matches by score. ARTIFACTS counts rows across the available exports for each command. A dash means no relevant export is available. Zero means the available exports contain no matching rows. Use `tree` or `findings` for the full results.
 
 The prompt shows the selected PID and name. Check the original names and times before attributing evidence to a process. A PID can be reused. Reported counts are records, not unique events.
 
 | Question | Command | Sources |
 | --- | --- | --- |
-| Who started it and what did it start? | `tree` | Recorded pstree, or inferred links from pslist or psscan when pstree is missing |
+| Who started it and what did it start? | `tree` | Combined process inventory with PID, PPID and time checks |
 | What did it load or import? | `dlls`, `imports` | dlllist, ldrmodules and iat |
 | What was the execution context? | `cmdline`, `environment`, `sids`, `privileges` | cmdline, envars, getsids and privileges |
 | What resources did it use? | `handles`, `threads`, `memory` | handles, threads, thrdscan, vadinfo and vadwalk |
@@ -65,6 +65,14 @@ The prompt shows the selected PID and name. Check the original names and times b
 An available pivot means the export exists. It may have no records for this PID. Multiple plugins can report the same observation. Malfind matches alone do not prove injection. Environment variables and command lines can expose secrets.
 
 The selection also applies to `plugin`, `detector` and `timeline`. An explicit `--pid` overrides it. Use `process --pid 4242` for the original detailed evidence view. Use `home` to clear the selection. A case-wide view such as `processes` or `search` also leaves the context.
+
+### Missing parents and reused PIDs
+
+Run `processes --orphans` to list processes with a nonzero parent PID absent from the combined inventory. Records with the same PID and creation time share one row. PsXView supplements the inventory when a PID has no other record. PID 0 is excluded. Scan-only processes may have exited. A missing parent alone is not evidence of malware.
+
+A parent that started after the child or exited before it started is a time conflict. Cycles, ambiguous parents and time conflicts stay visible without an inferred link. A reused PID has separate rows for distinct start times. PID-only pivots can still return artifacts from either lifetime.
+
+Use `sids` to check the likely account and its groups. GetSIDs does not label the owner separately. The account hint uses well-known service SIDs, virtual accounts and candidate account RIDs. Custom groups can match this heuristic. Use `privileges` to distinguish present privileges from enabled ones. Neither a group name nor a privilege proves that a specific action occurred.
 
 ### Example process card
 
@@ -77,6 +85,12 @@ This CLI output uses synthetic process, module and network records. The bundled 
 │ PPID       120     Session   1                                            │
 │ Created    2025-01-03T08:30:00Z                                           │
 │ PID matches may include reused PIDs. Check timestamps and names.          │
+│ Likely user   unresolved   | sids                                         │
+│ Privileges    No matching privilege records                               │
+└───────────────────────────────────────────────────────────────────────────┘
+┌─ NETWORK ─────────────────────────────────────────────────────────────────┐
+│ netscan  demo.exe  TCPv4  0.0.0.0:3389 -> 0.0.0.0:0  LISTENING            │
+│ network  |  1 rows, including possible duplicates  |  ip <address>        │
 └───────────────────────────────────────────────────────────────────────────┘
 ┌─ PROCESS TREE ────────────────────────────────────────────────────────────┐
 │ parent.exe (120)                                                          │
@@ -167,9 +181,9 @@ Image analyses store their exports alongside the findings. The prompt stays on t
 | --- | --- |
 | `overview` | Host, run ID, counts by risk and detector, and available exports. |
 | `findings --pid 4520` | Alerts with a matching evidence PID, sorted by score. Severity is an exact, case-insensitive match. |
-| `processes --suspicious` | Rows in pslist whose PID appears in any alert. Omit the flag for all pslist rows. |
-| `process --pid 4520` | Matching pslist, psscan, cmdline, netscan, netstat, malfind and finding records. Compare timestamps and names because PIDs can be reused. |
-| `tree` | The hierarchy recorded by pstree. Its coverage can differ from pslist. |
+| `processes --suspicious` | Inventory rows whose PID appears in an alert. Omit the flag for all observed process instances. |
+| `process --pid 4520` | Matching pslist, psscan, psxview, cmdline, netscan, netstat, malfind, getsids, privileges and finding records. Compare timestamps and names because PIDs can be reused. |
+| `tree` | Reconstructed hierarchy across pstree, pslist, psscan and psxview. Use `tree --pid 4520` for one branch. |
 | `network --pid 4520` | Socket records from netscan and netstat. Both plugins can report the same connection. |
 | `timeline --pid 4520` | Process creation and exit from pslist plus socket creation from netscan and netstat. All times are UTC. Timestamps without an offset are treated as UTC. Missing or invalid times are skipped. |
 | `search "powershell"` | Case-insensitive literal search across serialized finding and artifact records, including field names. Each plugin file is loaded separately. Matches can appear in multiple sources. |

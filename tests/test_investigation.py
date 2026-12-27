@@ -311,10 +311,10 @@ class InvestigationTests(unittest.TestCase):
             self.assertIn(text, screen)
         objects = [json.loads(line) for line in DEFAULT_BUNDLE.read_text("utf-8").splitlines()]
         by_id = {obj["id"]: obj for obj in objects}
-        for obj in build_investigation_bundle()[-5:]:
+        for obj in build_investigation_bundle()[-9:]:
             self.assertEqual(by_id[obj["id"]], obj)
         refs = by_id["md-dashboard-process-pivot"]["references"]
-        self.assertEqual(len(refs), 4)
+        self.assertEqual(len(refs), 7)
         self.assertEqual(refs[0]["id"], "md-viz-process-picker")
         for ref in refs[1:]:
             self.assertEqual(by_id[ref["id"]]["references"][0]["id"], "memory-dfir-all")
@@ -365,17 +365,71 @@ class InvestigationTests(unittest.TestCase):
                 index.summary(case, "netscan", 8)
 
     def test_process_picker_scope(self):
-        from analyzer.connector.elk.kibana.process_picker import picker_spec
-        spec = picker_spec()
-        url = spec["data"][0]["url"]
-        self.assertTrue(url["%context%"])
-        self.assertEqual(url["%timefield%"], "@timestamp")
-        sources = url["body"]["aggs"]["processes"]["composite"]["sources"]
-        self.assertEqual([next(iter(s.values()))["terms"]["field"] for s in sources],
-                         ["case.id", "host.id", "process.pid", "process.name"])
+        from analyzer.connector.elk.kibana.process_tree import process_spec
+        spec = process_spec()
+        for data in spec["data"]:
+            if "url" in data:
+                url = data["url"]
+                self.assertTrue(url["%context%"])
+                self.assertEqual(url["%timefield%"], "@timestamp")
+                self.assertNotIn("query", url["body"])
+                self.assertIn("post_filter", url["body"])
         signals = {signal["name"]: signal for signal in spec["signals"]}
         self.assertEqual(signals["selected"]["on"][0]["events"], "@processRow:click")
         expression = signals["applySelection"]["on"][0]["update"]
         for field in ("case.id", "host.id", "raw.PID", "raw.Pid", "process.pid",
                       "minimum_should_match: 1", "kibanaAddFilter"):
             self.assertIn(field, expression)
+
+    def test_inventory_preserves_orphans_and_reused_pids(self):
+        from analyzer.investigation import Case
+        from analyzer.pivots import tree
+        self.put("exports/image.vmem_psscan.json", [
+            {"PID": 11, "PPID": 88, "ImageFileName": "orphan.exe", "CreateTime": "2025-01-01T10:00:00Z"},
+            {"PID": 11, "PPID": 0, "ImageFileName": "later.exe", "CreateTime": "2025-01-02T10:00:00Z"},
+            {"PID": 12, "PPID": 11, "ImageFileName": "unknown-parent.exe"},
+            {"PID": 13, "PPID": 14}, {"PID": 14, "PPID": 13},
+            {"PID": 15, "PPID": 7, "CreateTime": "2024-01-01T00:00:00Z"}])
+        self.put("exports/image.vmem_psxview.json", [{"PID": 16, "Name": "hidden.exe"}])
+        case = Case(self.out, "A")
+        rows = list(tree(case, None))
+        self.assertEqual(len(rows), 9)
+        self.assertEqual(len([r for r in rows if r["reused"]]), 2)
+        states = {r["PID"]: r["parent_state"] for r in rows}
+        self.assertEqual([states[n] for n in range(12, 17)],
+                         ["ambiguous", "cycle", "cycle", "time conflict", "unknown"])
+        screen = self.view("processes", "--orphans")
+        self.assertIn("orphan.exe", screen)
+        self.assertNotIn("later.exe", screen)
+        self.assertIn("hidden.exe", self.view("process", "16"))
+
+    def test_card_network_and_token(self):
+        self.put("exports/image.vmem_getsids.json", [
+            {"PID": 7, "Name": "Administrators", "SID": "S-1-5-32-544"},
+            {"PID": 7, "Name": "Local System", "SID": "S-1-5-18"}])
+        self.put("exports/image.vmem_privileges.json", [
+            {"PID": 7, "Privilege": "TestOne", "Attributes": "Present,Enabled"},
+            {"PID": 7, "Privilege": "TestTwo", "Attributes": "Present"}])
+        self.put("exports/image.vmem_netstat.json", [
+            {"PID": 7, "ForeignAddr": "192.0.2.1", "ForeignPort": 443, "State": "ESTABLISHED"},
+            {"PID": 8, "ForeignAddr": "192.0.2.2"}])
+        card = self.view("process", "7")
+        for value in ("Local System", "1 enabled / 2 present", "TestOne", "192.0.2.1:443"):
+            self.assertIn(value, card)
+        for value in ("Administrators", "TestTwo", "192.0.2.2"):
+            self.assertNotIn(value, card)
+
+    def test_tree_bundle(self):
+        from analyzer.connector.elk.kibana.dashboards import DEFAULT_BUNDLE, build_investigation_bundle
+        objects = {o["id"]: o for o in build_investigation_bundle()}
+        saved = {o["id"]: o for o in map(json.loads, DEFAULT_BUNDLE.read_text("utf8").splitlines())}
+        for key in ["md-viz-pstree", "md-viz-process-picker"]:
+            self.assertEqual(objects[key], saved[key])
+            spec = json.loads(json.loads(saved[key]["attributes"]["visState"])["params"]["spec"])
+            self.assertIn("orphanToggle", {m["name"] for m in spec["marks"] if "name" in m})
+            self.assertIn("connections", {d["name"] for d in spec["data"]})
+            self.assertNotIn('"stratify"', json.dumps(spec))
+        for dashboard in ("md-dashboard-investigation", "md-dashboard-process-pivot"):
+            refs = {r["id"] for r in saved[dashboard]["references"]}
+            for name in ("sockets", "accounts", "privileges"):
+                self.assertIn("md-search-pivot-" + name, refs)

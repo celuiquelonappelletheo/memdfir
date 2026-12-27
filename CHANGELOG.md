@@ -2,6 +2,8 @@
 
 ## 0.3.0 (unreleased)
 
+- Preserve orphaned and scan-only processes in the CLI and Kibana. Show network endpoints, likely accounts and token privileges alongside process evidence.
+
 - Follow a PID across saved exports and findings, reverse-search DLLs, files and IP addresses, and generate a scoped Kibana query. Cache PID summaries in memory and select a PID on the new Kibana dashboard.
 
 - **Migration** - JSON analysis now requires `--connector elk` for ingestion. Image analysis continues to default to local output.

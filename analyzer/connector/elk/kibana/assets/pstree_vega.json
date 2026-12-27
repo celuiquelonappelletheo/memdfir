@@ -1,146 +1,1335 @@
 {
   "$schema": "https://vega.github.io/schema/vega/v5.json",
-  "description": "Memory DFIR - Process tree reconstruction from windows.pstree (Vega tidy tree layout)",
-  "width": 1100,
-  "height": 700,
-  "padding": 5,
-
+  "width": 780,
+  "height": 290,
+  "autosize": {
+    "type": "fit-x",
+    "contains": "padding"
+  },
   "signals": [
-    { "name": "labels", "value": true,
-      "bind": { "input": "checkbox" } },
-    { "name": "layout", "value": "tidy",
-      "bind": { "input": "radio", "options": ["tidy", "cluster"] } },
-    { "name": "links", "value": "diagonal",
-      "bind": { "input": "select", "options": ["line", "curve", "diagonal", "orthogonal"] } }
+    {
+      "name": "page",
+      "value": 0,
+      "on": [
+        {
+          "events": "@previous:click",
+          "update": "max(0, page - 1)"
+        },
+        {
+          "events": "@nextPage:click",
+          "update": "(page + 1) * 10 < length(data('rows')) ? page + 1 : page"
+        },
+        {
+          "events": "@orphanToggle:click",
+          "update": "0"
+        }
+      ]
+    },
+    {
+      "name": "selected",
+      "value": null,
+      "on": [
+        {
+          "events": "@processRow:click",
+          "update": "datum.key"
+        }
+      ]
+    },
+    {
+      "name": "applySelection",
+      "on": [
+        {
+          "events": {
+            "signal": "selected"
+          },
+          "update": "selected ? kibanaAddFilter({bool: {filter: [{term: {'case.id': selected.case_id}}, {term: {'host.id': selected.host}}], should: [{term: {'process.pid': selected.pid}}, {term: {'raw.PID': toString(selected.pid)}}, {term: {'raw.Pid': toString(selected.pid)}}], minimum_should_match: 1}}, 'memory-dfir-all', 'Process ' + selected.pid + ' on ' + selected.host + ' / ' + selected.case_id) : null"
+        }
+      ]
+    },
+    {
+      "name": "orphans",
+      "value": false,
+      "on": [
+        {
+          "events": "@orphanToggle:click",
+          "update": "!orphans"
+        }
+      ]
+    }
   ],
-
   "data": [
     {
-      "name": "raw",
+      "name": "tokens",
+      "url": {
+        "%context%": true,
+        "%timefield%": "@timestamp",
+        "index": "memory-dfir-*",
+        "body": {
+          "size": 10000,
+          "track_total_hits": true,
+          "_source": [
+            "case.id",
+            "host.id",
+            "raw.PID",
+            "raw.SID",
+            "raw.Name"
+          ],
+          "post_filter": {
+            "terms": {
+              "event.dataset": [
+                "volatility.getsids_raw"
+              ]
+            }
+          }
+        }
+      },
+      "format": {
+        "property": "hits.hits"
+      },
+      "transform": [
+        {
+          "type": "filter",
+          "expr": "isValid(datum._source['case.id']) && isValid(datum._source['host.id'])"
+        },
+        {
+          "type": "formula",
+          "as": "scope",
+          "expr": "length(datum._source['case.id']) + ':' + datum._source['case.id'] + length(datum._source['host.id']) + ':' + datum._source['host.id'] + ':' + datum._source['raw.PID']"
+        }
+      ]
+    },
+    {
+      "name": "rights",
+      "url": {
+        "%context%": true,
+        "%timefield%": "@timestamp",
+        "index": "memory-dfir-*",
+        "body": {
+          "size": 10000,
+          "track_total_hits": true,
+          "_source": [
+            "case.id",
+            "host.id",
+            "raw.PID",
+            "raw.Privilege",
+            "raw.Attributes"
+          ],
+          "post_filter": {
+            "terms": {
+              "event.dataset": [
+                "volatility.privileges_raw"
+              ]
+            }
+          }
+        }
+      },
+      "format": {
+        "property": "hits.hits"
+      },
+      "transform": [
+        {
+          "type": "filter",
+          "expr": "isValid(datum._source['case.id']) && isValid(datum._source['host.id'])"
+        },
+        {
+          "type": "formula",
+          "as": "scope",
+          "expr": "length(datum._source['case.id']) + ':' + datum._source['case.id'] + length(datum._source['host.id']) + ':' + datum._source['host.id'] + ':' + datum._source['raw.PID']"
+        }
+      ]
+    },
+    {
+      "name": "sockets",
+      "url": {
+        "%context%": true,
+        "%timefield%": "@timestamp",
+        "index": "memory-dfir-*",
+        "body": {
+          "size": 10000,
+          "track_total_hits": true,
+          "_source": [
+            "case.id",
+            "host.id",
+            "raw.PID",
+            "raw.Proto"
+          ],
+          "post_filter": {
+            "terms": {
+              "event.dataset": [
+                "volatility.netscan_raw",
+                "volatility.netstat_raw"
+              ]
+            }
+          }
+        }
+      },
+      "format": {
+        "property": "hits.hits"
+      },
+      "transform": [
+        {
+          "type": "filter",
+          "expr": "isValid(datum._source['case.id']) && isValid(datum._source['host.id'])"
+        },
+        {
+          "type": "formula",
+          "as": "scope",
+          "expr": "length(datum._source['case.id']) + ':' + datum._source['case.id'] + length(datum._source['host.id']) + ':' + datum._source['host.id'] + ':' + datum._source['raw.PID']"
+        }
+      ]
+    },
+    {
+      "name": "accounts",
+      "source": "tokens",
+      "transform": [
+        {
+          "type": "formula",
+          "as": "sid",
+          "expr": "datum._source['raw.SID']"
+        },
+        {
+          "type": "filter",
+          "expr": "isString(datum.sid) && test(/^S-1-5-(18|19|20|(90|96)-0-[0-9]+|21-[0-9]+-[0-9]+-[0-9]+-(50[01]|[1-9][0-9]{3,}))$/, datum.sid)"
+        },
+        {
+          "type": "formula",
+          "as": "account",
+          "expr": "datum._source['raw.Name'] || datum.sid"
+        },
+        {
+          "type": "aggregate",
+          "groupby": [
+            "scope"
+          ],
+          "fields": [
+            "sid",
+            "account"
+          ],
+          "ops": [
+            "distinct",
+            "values"
+          ],
+          "as": [
+            "candidates",
+            "entries"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "label",
+          "expr": "datum.candidates == 1 ? datum.entries[0].account : 'ambiguous'"
+        }
+      ]
+    },
+    {
+      "name": "permissions",
+      "source": "rights",
+      "transform": [
+        {
+          "type": "formula",
+          "as": "enabled",
+          "expr": "indexof(split(datum._source['raw.Attributes'] || '', ','), 'Enabled') >= 0 ? 1 : 0"
+        },
+        {
+          "type": "aggregate",
+          "groupby": [
+            "scope"
+          ],
+          "fields": [
+            "enabled"
+          ],
+          "ops": [
+            "sum"
+          ],
+          "as": [
+            "active"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "connections",
+      "source": "sockets",
+      "transform": [
+        {
+          "type": "aggregate",
+          "groupby": [
+            "scope"
+          ],
+          "ops": [
+            "count"
+          ],
+          "as": [
+            "total"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sightings",
       "url": {
         "%context%": true,
         "%timefield%": "@timestamp",
         "index": "memory-dfir-process",
         "body": {
           "size": 10000,
+          "track_total_hits": true,
           "_source": [
-            "process.pid",
-            "process.name",
-            "process.entity_id",
-            "process.parent.entity_id",
-            "process.executable",
-            "process.command_line",
-            "volatility.pstree.depth",
-            "volatility.pstree.tree_path",
-            "volatility.pstree.is_root",
-            "volatility.pstree.children_count",
+            "case.id",
             "host.id",
-            "case.id"
+            "event.dataset",
+            "process.pid",
+            "process.parent.pid",
+            "process.name",
+            "process.start",
+            "process.end"
           ],
-          "query": {
-            "bool": {
-              "filter": [
-                { "term": { "event.dataset": "volatility.pstree" } }
+          "post_filter": {
+            "terms": {
+              "event.dataset": [
+                "volatility.pstree",
+                "volatility.pslist",
+                "volatility.psscan",
+                "volatility.psxview"
               ]
             }
           }
         }
       },
-      "format": { "property": "hits.hits" },
+      "format": {
+        "property": "hits.hits"
+      },
       "transform": [
-        { "type": "formula", "as": "id",       "expr": "datum._source['process.entity_id']" },
-        { "type": "formula", "as": "parent",   "expr": "datum._source['process.parent.entity_id']" },
-        { "type": "formula", "as": "name",     "expr": "datum._source['process.name']" },
-        { "type": "formula", "as": "pid",      "expr": "datum._source['process.pid']" },
-        { "type": "formula", "as": "path",     "expr": "datum._source['process.executable']" },
-        { "type": "formula", "as": "cmd",      "expr": "datum._source['process.command_line']" },
-        { "type": "formula", "as": "depth_v",  "expr": "datum._source['volatility.pstree.depth']" },
-        { "type": "formula", "as": "treepath", "expr": "datum._source['volatility.pstree.tree_path']" }
-      ]
-    },
-    {
-      "name": "tree",
-      "source": "raw",
-      "transform": [
-        { "type": "stratify", "key": "id", "parentKey": "parent" },
         {
-          "type": "tree",
-          "method": { "signal": "layout" },
-          "size": [{ "signal": "height" }, { "signal": "width - 250" }],
-          "separation": { "signal": "false" },
-          "as": ["y", "x", "depth", "children"]
+          "type": "filter",
+          "expr": "isValid(datum._source['case.id']) && isValid(datum._source['host.id'])"
+        },
+        {
+          "type": "formula",
+          "as": "key",
+          "expr": "{case_id:datum._source['case.id'], host:datum._source['host.id'], pid:datum._source['process.pid'], image:datum._source['process.name']}"
+        },
+        {
+          "type": "filter",
+          "expr": "datum.key.pid > 0"
+        },
+        {
+          "type": "formula",
+          "as": "ppid",
+          "expr": "datum._source['process.parent.pid']"
+        },
+        {
+          "type": "formula",
+          "as": "start",
+          "expr": "datum._source['process.start']"
+        },
+        {
+          "type": "formula",
+          "as": "end",
+          "expr": "datum._source['process.end']"
+        },
+        {
+          "type": "formula",
+          "as": "scope",
+          "expr": "length(datum.key.case_id) + ':' + datum.key.case_id + length(datum.key.host) + ':' + datum.key.host + ':' + datum.key.pid"
+        },
+        {
+          "type": "formula",
+          "as": "parentScope",
+          "expr": "length(datum.key.case_id) + ':' + datum.key.case_id + length(datum.key.host) + ':' + datum.key.host + ':' + datum.ppid"
+        },
+        {
+          "type": "formula",
+          "as": "priority",
+          "expr": "indexof(['volatility.pstree','volatility.pslist','volatility.psscan','volatility.psxview'], datum._source['event.dataset'])"
+        },
+        {
+          "type": "joinaggregate",
+          "groupby": [
+            "scope"
+          ],
+          "ops": [
+            "min"
+          ],
+          "fields": [
+            "priority"
+          ],
+          "as": [
+            "best"
+          ]
+        },
+        {
+          "type": "filter",
+          "expr": "datum.priority != 3 || datum.best == 3"
+        },
+        {
+          "type": "window",
+          "groupby": [
+            "scope",
+            "start"
+          ],
+          "sort": {
+            "field": "priority"
+          },
+          "ops": [
+            "row_number"
+          ],
+          "as": [
+            "rank"
+          ]
+        },
+        {
+          "type": "filter",
+          "expr": "datum.rank == 1"
+        },
+        {
+          "type": "joinaggregate",
+          "groupby": [
+            "scope"
+          ],
+          "ops": [
+            "count"
+          ],
+          "as": [
+            "instances"
+          ]
         }
       ]
     },
     {
-      "name": "links",
-      "source": "tree",
+      "name": "nodes",
+      "source": "sightings",
       "transform": [
-        { "type": "treelinks" },
         {
-          "type": "linkpath",
-          "orient": "horizontal",
-          "shape": { "signal": "links" }
+          "type": "lookup",
+          "from": "sightings",
+          "key": "scope",
+          "fields": [
+            "parentScope"
+          ],
+          "values": [
+            "instances",
+            "start",
+            "end"
+          ],
+          "as": [
+            "parentCount",
+            "parentStart",
+            "parentEnd"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "status",
+          "expr": "!isValid(datum.ppid) ? 'unknown' : datum.ppid == 0 ? 'root' : !isValid(datum.parentCount) ? 'orphan' : datum.parentCount > 1 || datum.ppid == datum.key.pid ? 'ambiguous' : datum.start && ((datum.parentStart && toDate(datum.parentStart) > toDate(datum.start)) || (datum.parentEnd && toDate(datum.parentEnd) < toDate(datum.start))) ? 'time conflict' : 'linked'"
+        },
+        {
+          "type": "formula",
+          "as": "nextParent",
+          "expr": "datum.status == 'linked' ? datum.parentScope : null"
+        }
+      ]
+    },
+    {
+      "name": "checked",
+      "source": "nodes",
+      "transform": [
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "nextParent"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check1"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check1"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check2"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check2"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check3"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check3"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check4"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check4"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check5"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check5"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check6"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check6"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check7"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check7"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check8"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check8"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check9"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check9"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check10"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check10"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check11"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check11"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check12"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check12"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check13"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check13"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check14"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check14"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check15"
+          ]
+        },
+        {
+          "type": "lookup",
+          "from": "nodes",
+          "key": "scope",
+          "fields": [
+            "check15"
+          ],
+          "values": [
+            "nextParent"
+          ],
+          "as": [
+            "check16"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "state",
+          "expr": "(datum.check1 == datum.scope || datum.check2 == datum.scope || datum.check3 == datum.scope || datum.check4 == datum.scope || datum.check5 == datum.scope || datum.check6 == datum.scope || datum.check7 == datum.scope || datum.check8 == datum.scope || datum.check9 == datum.scope || datum.check10 == datum.scope || datum.check11 == datum.scope || datum.check12 == datum.scope || datum.check13 == datum.scope || datum.check14 == datum.scope || datum.check15 == datum.scope || datum.check16 == datum.scope) ? 'cycle' : datum.status"
+        },
+        {
+          "type": "formula",
+          "as": "link",
+          "expr": "datum.state == 'linked' ? datum.nextParent : null"
+        }
+      ]
+    },
+    {
+      "name": "rows",
+      "source": "checked",
+      "transform": [
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.key.pid + '/'"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "0"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "link"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor0",
+            "up1"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor0 ? datum.ancestor0.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor0 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up1"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor1",
+            "up2"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor1 ? datum.ancestor1.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor1 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up2"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor2",
+            "up3"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor2 ? datum.ancestor2.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor2 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up3"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor3",
+            "up4"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor3 ? datum.ancestor3.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor3 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up4"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor4",
+            "up5"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor4 ? datum.ancestor4.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor4 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up5"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor5",
+            "up6"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor5 ? datum.ancestor5.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor5 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up6"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor6",
+            "up7"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor6 ? datum.ancestor6.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor6 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up7"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor7",
+            "up8"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor7 ? datum.ancestor7.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor7 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up8"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor8",
+            "up9"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor8 ? datum.ancestor8.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor8 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up9"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor9",
+            "up10"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor9 ? datum.ancestor9.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor9 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up10"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor10",
+            "up11"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor10 ? datum.ancestor10.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor10 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up11"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor11",
+            "up12"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor11 ? datum.ancestor11.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor11 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up12"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor12",
+            "up13"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor12 ? datum.ancestor12.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor12 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up13"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor13",
+            "up14"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor13 ? datum.ancestor13.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor13 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up14"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor14",
+            "up15"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor14 ? datum.ancestor14.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor14 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "lookup",
+          "from": "checked",
+          "key": "scope",
+          "fields": [
+            "up15"
+          ],
+          "values": [
+            "key",
+            "link"
+          ],
+          "as": [
+            "ancestor15",
+            "up16"
+          ]
+        },
+        {
+          "type": "formula",
+          "as": "lineage",
+          "expr": "datum.ancestor15 ? datum.ancestor15.pid + '/' + datum.lineage : datum.lineage"
+        },
+        {
+          "type": "formula",
+          "as": "depth",
+          "expr": "datum.ancestor15 ? datum.depth + 1 : datum.depth"
+        },
+        {
+          "type": "collect",
+          "sort": {
+            "field": [
+              "key.case_id",
+              "key.host",
+              "lineage",
+              "start"
+            ]
+          }
+        },
+        {
+          "type": "filter",
+          "expr": "!orphans || datum.state == 'orphan'"
+        },
+        {
+          "type": "lookup",
+          "from": "accounts",
+          "key": "scope",
+          "fields": [
+            "scope"
+          ],
+          "values": [
+            "label"
+          ],
+          "as": [
+            "user"
+          ],
+          "default": "-"
+        },
+        {
+          "type": "formula",
+          "as": "userLabel",
+          "expr": "length(data('tokens')) >= 10000 ? 'limit' : datum.instances > 1 ? 'ambiguous' : datum.user"
+        },
+        {
+          "type": "lookup",
+          "from": "permissions",
+          "key": "scope",
+          "fields": [
+            "scope"
+          ],
+          "values": [
+            "active"
+          ],
+          "as": [
+            "enabled"
+          ],
+          "default": "-"
+        },
+        {
+          "type": "formula",
+          "as": "enabledLabel",
+          "expr": "length(data('rights')) >= 10000 ? 'limit' : datum.instances > 1 ? 'ambiguous' : datum.enabled"
+        },
+        {
+          "type": "lookup",
+          "from": "connections",
+          "key": "scope",
+          "fields": [
+            "scope"
+          ],
+          "values": [
+            "total"
+          ],
+          "as": [
+            "network"
+          ],
+          "default": "-"
+        },
+        {
+          "type": "formula",
+          "as": "networkLabel",
+          "expr": "length(data('sockets')) >= 10000 ? 'limit' : datum.instances > 1 ? 'ambiguous' : datum.network"
+        },
+        {
+          "type": "window",
+          "ops": [
+            "row_number"
+          ],
+          "as": [
+            "position"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "visible",
+      "source": "rows",
+      "transform": [
+        {
+          "type": "filter",
+          "expr": "datum.position > page*10 && datum.position <= (page+1)*10"
         }
       ]
     }
   ],
-
-  "scales": [
-    {
-      "name": "color",
-      "type": "ordinal",
-      "domain": { "data": "tree", "field": "depth" },
-      "range": { "scheme": "category10" }
-    }
-  ],
-
   "marks": [
     {
-      "type": "path",
-      "from": { "data": "links" },
+      "name": "previous",
+      "type": "text",
       "encode": {
-        "update": {
-          "path": { "field": "path" },
-          "stroke": { "value": "#cccccc" },
-          "strokeWidth": { "value": 1.2 }
+        "enter": {
+          "x": {
+            "value": 0
+          },
+          "y": {
+            "value": 20
+          },
+          "text": {
+            "value": "< Prev"
+          },
+          "cursor": {
+            "value": "pointer"
+          },
+          "fill": {
+            "value": "#0086bb"
+          },
+          "fontSize": {
+            "value": 14
+          }
         }
       }
     },
     {
-      "type": "symbol",
-      "from": { "data": "tree" },
+      "name": "nextPage",
+      "type": "text",
       "encode": {
         "enter": {
-          "size": { "value": 110 },
-          "stroke": { "value": "#222" }
-        },
-        "update": {
-          "x":    { "field": "x" },
-          "y":    { "field": "y" },
-          "fill": { "scale": "color", "field": "depth" },
-          "tooltip": {
-            "signal": "{title: datum.name, PID: datum.pid, Path: datum.path, Cmd: datum.cmd, TreePath: datum.treepath}"
+          "x": {
+            "value": 80
+          },
+          "y": {
+            "value": 20
+          },
+          "text": {
+            "value": "Next >"
+          },
+          "cursor": {
+            "value": "pointer"
+          },
+          "fill": {
+            "value": "#0086bb"
+          },
+          "fontSize": {
+            "value": 14
           }
         }
       }
     },
     {
       "type": "text",
-      "from": { "data": "tree" },
       "encode": {
-        "enter": {
-          "text": { "signal": "datum.name + ' (' + datum.pid + ')'" },
-          "fontSize": { "value": 10 },
-          "baseline": { "value": "middle" }
-        },
         "update": {
-          "x":     { "field": "x" },
-          "y":     { "field": "y" },
-          "dx":    { "signal": "datum.children ? -10 : 10" },
-          "align": { "signal": "datum.children ? 'right' : 'left'" },
-          "opacity": { "signal": "labels ? 1 : 0" },
-          "fill":  { "value": "#111" }
+          "x": {
+            "value": 165
+          },
+          "y": {
+            "value": 20
+          },
+          "fill": {
+            "value": "#758399"
+          },
+          "text": {
+            "signal": "length(data('rows')) ? length(data('rows')) + ' processes   Page ' + (page+1) + '  /  ' + ceil(length(data('rows'))/10) + (length(data('sightings')) >= 10000 ? '   Limit reached: narrow filters' : '') : 'No processes. Check case and time range.'"
+          }
+        }
+      }
+    },
+    {
+      "name": "processRow",
+      "type": "text",
+      "from": {
+        "data": "visible"
+      },
+      "encode": {
+        "update": {
+          "x": {
+            "signal": "min(12,datum.depth)*18"
+          },
+          "y": {
+            "signal": "48 + (datum.position - 1 - page*10)*24"
+          },
+          "cursor": {
+            "value": "pointer"
+          },
+          "fontSize": {
+            "value": 13
+          },
+          "fill": {
+            "value": "#0086bb"
+          },
+          "limit": {
+            "signal": "max(1,width - min(12,datum.depth)*18)"
+          },
+          "text": {
+            "signal": "(datum.depth ? '\\u2514\\u2500 ' : '') + (datum.state == 'linked' || datum.state == 'root' ? '' : '[' + datum.state + '] ') + (datum.instances > 1 ? '[PID reused] ' : '') + datum.key.pid + '  ' + datum.key.image + '  | Network ' + datum.networkLabel + '  | User? ' + datum.userLabel + '  | Enabled ' + datum.enabledLabel + '  | ' + datum.key.host + ' / ' + datum.key.case_id"
+          },
+          "tooltip": {
+            "signal": "{Process:datum.key.image, PID:datum.key.pid, Case:datum.key.case_id, Host:datum.key.host, PossibleUser:datum.userLabel, EnabledPrivileges:datum.enabledLabel, NetworkRows:datum.networkLabel, Start:datum.start, ParentStatus:datum.state, PPID:datum._source['process.parent.pid']}"
+          }
+        }
+      }
+    },
+    {
+      "name": "orphanToggle",
+      "type": "text",
+      "encode": {
+        "update": {
+          "x": {
+            "signal": "width - 5"
+          },
+          "y": {
+            "value": 20
+          },
+          "align": {
+            "value": "right"
+          },
+          "text": {
+            "signal": "orphans ? 'Show all' : 'Orphans only'"
+          },
+          "cursor": {
+            "value": "pointer"
+          },
+          "fill": {
+            "value": "#0086bb"
+          },
+          "fontSize": {
+            "value": 14
+          }
         }
       }
     }
