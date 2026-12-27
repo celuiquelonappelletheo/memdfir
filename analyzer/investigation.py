@@ -171,7 +171,8 @@ class Case:
             raise ValueError("Missing exports: " + " or ".join(required[cmd]))
         if cmd == "processes":
             flagged = {str(a["evidence"].get("pid")) for a in self.alerts}
-            for row in pivots.inventory(self):
+            from analyzer.entities import summaries
+            for row in summaries(self) if args.enriched else pivots.inventory(self):
                 if args.orphans and row["parent_state"] != "orphan":
                     continue
                 if not args.suspicious or str(row.get("PID")) in flagged:
@@ -245,6 +246,7 @@ def views(parser):
         if name in ("findings", "detector"):
             p.add_argument("--severity", type=str.lower, help="Exact risk level, e.g. high")
         if name == "processes":
+            p.add_argument("--enriched", action="store_true", help="Include process identities and evidence counts")
             p.add_argument("--orphans", action="store_true", help="Only processes with a missing nonzero parent PID")
             p.add_argument("--suspicious", action="store_true", help="Only PIDs with alerts")
         if name == "search":

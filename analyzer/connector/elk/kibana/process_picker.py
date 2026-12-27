@@ -41,8 +41,7 @@ def picker_layout():
             {"type": "text", "encode": {"update": {
                 "x": {"value": 165}, "y": {"value": 20}, "fill": {"value": "#758399"},
                 "text": {"signal": "length(data('rows')) ? length(data('rows')) + ' processes   Page ' + (page+1) + "
-                                   "'  /  ' + ceil(length(data('rows'))/10) + "
-                                   "(length(data('sightings')) >= 10000 ? '   Limit reached: narrow filters' : '') "
+                                   "'  /  ' + ceil(length(data('rows'))/10) "
                                    ": 'No processes. Check case and time range.'"}}}},
             {"name": "processRow", "type": "text", "from": {"data": "visible"},
              "encode": {"update": {

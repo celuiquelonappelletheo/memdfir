@@ -433,7 +433,7 @@ class InvestigationTests(unittest.TestCase):
             self.assertNotIn("width", spec)
             self.assertNotIn("height", spec)
             self.assertIn("orphanToggle", {m["name"] for m in spec["marks"] if "name" in m})
-            self.assertIn("connections", {d["name"] for d in spec["data"]})
+            self.assertEqual(["memory-dfir-entities"], [d["url"]["index"] for d in spec["data"] if "url" in d])
             self.assertNotIn('"stratify"', json.dumps(spec))
         for dashboard in ("md-dashboard-investigation", "md-dashboard-process-pivot"):
             refs = {r["id"] for r in saved[dashboard]["references"]}

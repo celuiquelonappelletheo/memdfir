@@ -501,7 +501,7 @@ def _do_ingest(connector, args, log) -> int:
     if "all" in requested:
         sources = ["normalized", "raw", "findings"]
     else:
-        order = ["normalized", "raw", "findings"]
+        order = ["normalized", "entities", "raw", "findings"]
         sources = [s for s in order if s in requested]
 
     log.info(f"[CFG ] sources       = {sources}")

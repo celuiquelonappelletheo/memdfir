@@ -68,6 +68,8 @@ The selection also applies to `plugin`, `detector` and `timeline`. An explicit `
 
 ### Missing parents and reused PIDs
 
+Use `processes --enriched` for process identities, possible accounts, socket observations, enabled privileges, DLL and handle counts. Use `--export entities.ndjson` for full identifiers. A missing count means no attributable record. Reused PIDs only include sockets with a creation time compatible with one observed lifetime.
+
 Run `processes --orphans` to list processes with a nonzero parent PID absent from the combined inventory. Records with the same PID and creation time share one row. PsXView supplements the inventory when a PID has no other record. PID 0 is excluded. Scan-only processes may have exited. A missing parent alone is not evidence of malware.
 
 A parent that started after the child or exited before it started is a time conflict. Cycles, ambiguous parents and time conflicts stay visible without an inferred link. A reused PID has separate rows for distinct start times. PID-only pivots can still return artifacts from either lifetime.

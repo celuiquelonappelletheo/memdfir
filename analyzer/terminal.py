@@ -175,6 +175,10 @@ def render(view, rows):
     elif view == "findings":
         table(["RISK", "SCORE", "DETECTOR", "INDICATOR"],
               [(a["risk"], a["score"], a["_meta"]["detector"], a["indicator"]) for a in rows], 0)
+    elif view == "processes" and rows and "entity_id" in rows[0]:
+        table(["PROCESS", "PID", "USER?", "NET", "ENABLED", "DLLS", "HANDLES", "ENTITY"],
+              [(r["ImageFileName"], r["PID"], r["possible_user"], r["network"], r["enabled"],
+                r["dlls"], r["handles"], r["entity_id"][:12]) for r in rows])
     elif view in ("processes", "tree"):
         table(["PROCESS", "PID", "PPID", "CREATED", "PARENT / SOURCES"],
               [("  " * r.get("depth", 0) + str(r.get("ImageFileName")) + ("  < selected" if r.get("selected") else ""), r.get("PID"),

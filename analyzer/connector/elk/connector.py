@@ -191,9 +191,9 @@ class ELKConnector(Connector):
         if action == "ingest":
             parser.add_argument("--bulk-size", default=None, type=int)
             parser.add_argument("--source", action="append", default=None,
-                                choices=["normalized", "raw", "findings", "all"],
+                                choices=["normalized", "entities", "raw", "findings", "all"],
                                 help="Sources to ingest (repeatable). Default: all. "
-                                     "'normalized' and 'raw' read raw Vol3 from --input-dir, "
+                                     "'normalized', 'entities' and 'raw' read Vol3 from --input-dir, "
                                      "'findings' reads from --output-dir/findings/.")
             parser.add_argument("--filter", action="append", default=None,
                                 help="Filter by plugin/detector name (repeatable).")
@@ -351,10 +351,10 @@ class ELKConnector(Connector):
             raise ValueError("The case manifest changed during ingestion preparation.")
         if from_run:
             input_dir = files[0].parent / "exports"
-            if not any(input_dir.glob("image.vmem_*.json")) and {"raw", "normalized"}.intersection(sources):
+            if not any(input_dir.glob("image.vmem_*.json")) and {"raw", "normalized", "entities"}.intersection(sources):
                 raise ValueError("Current run has no image exports. Specify --input-dir for a JSON run.")
             report_path = input_dir.parent / "extraction.json"
-            if report_path.exists() and {"raw", "normalized"}.intersection(sources):
+            if report_path.exists() and {"raw", "normalized", "entities"}.intersection(sources):
                 report = json.loads(report_path.read_text(encoding="utf-8"))
                 expected = set(report["plugins"]) - set(report["failed"])
                 candidates = list(input_dir.glob(_INPUT_GLOB))
@@ -366,6 +366,8 @@ class ELKConnector(Connector):
                 if report["failed"]:
                     self.logger.warning(f"Partial collection: {sorted(report['failed'])}")
             self.logger.info(f"Using current image exports: {input_dir}")
+        if "entities" in sources and filter_stems:
+            raise ValueError("Entity replay requires unfiltered exports")
         if not dry_run:
             self._elastic.test_connection()
             if not skip_template and self.index_prefix == "memory-dfir":
@@ -379,6 +381,8 @@ class ELKConnector(Connector):
         def collect(src, preview, update=None):
             if src == "normalized":
                 return self._ingest_normalized(input_dir, ctx, NORM_REGISTRY, filter_stems, preview, update)
+            if src == "entities":
+                return self._ingest_entities(self._iter_input_files(input_dir), ctx, preview)
             if src == "raw":
                 return self._ingest_raw(input_dir, ctx, filter_stems, preview, update)
             if src == "findings":
@@ -388,6 +392,8 @@ class ELKConnector(Connector):
         titles = {"normalized": "Normalized events", "raw": "Raw artifacts", "findings": "Findings"}
         with ingestion_panel(progress and not dry_run) as meter:
             for src in sources:
+                if src == "entities" and "normalized" in sources:
+                    continue
                 update = None
                 if meter is not None:
                     plan = collect(src, True)
@@ -457,7 +463,33 @@ class ELKConnector(Connector):
             except ConnectorError as e:
                 per_file.append({"file": f.name, "error": str(e)})
                 err_total += len(docs)
+        # A filtered export cannot establish whether a parent or another lifetime is missing.
+        if not filter_stems and not err_total:
+            summary = self._ingest_entities(files, ctx, dry_run, optional=True)
+            per_file.extend(summary["files"])
+            ok_total += summary["ok"]
+            err_total += summary["err"]
         return {"ok": ok_total, "err": err_total, "files": per_file}
+
+    def _ingest_entities(self, files, ctx, dry_run, optional=False):
+        from analyzer.entities import INVENTORY, documents
+        paths = {_plugin_from_input_path(path): path for path in files}
+        idx = self.index_prefix + "-entities"
+        report = {"file": "process entities", "index": idx}
+        try:
+            if not paths.keys() & set(INVENTORY):
+                if optional:
+                    return {"ok": 0, "err": 0, "files": []}
+                raise ValueError("No process inventory exports")
+            entities = list(documents(paths, ctx))
+            report["docs"] = len(entities)
+            if entities and not dry_run:
+                result = self._elastic.ingest_docs(entities, idx)
+                report.update(ok=result["success"], err=len(result.get("errors", [])),
+                              errors_summary=result.get("errors_summary", []))
+        except (ConnectorError, ValueError, OSError) as exc:
+            report.update(error=str(exc), err=1)
+        return {"ok": report.get("ok", 0), "err": report.get("err", 0), "files": [report]}
 
     def _ingest_raw(self, input_dir, ctx, filter_stems, dry_run, update=None):
         if not input_dir.is_dir():

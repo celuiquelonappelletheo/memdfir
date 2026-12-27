@@ -48,7 +48,8 @@ In Kibana Discover, choose an alerts view. Include **15 January 2025 at 12:00 UT
 | Option | Data sent |
 | --- | --- |
 | `--source findings` | Alerts from the current completed run |
-| `--source normalized` | ECS documents for supported plugins |
+| `--source normalized` | ECS documents and process summaries on unfiltered runs |
+| `--source entities` | Rebuild process summaries only |
 | `--source raw` | Original plugin rows, which can contain sensitive data |
 | `--source all` | All three sources, also the default when omitted |
 
@@ -72,12 +73,26 @@ Each bulk action uses an explicit document ID. The ID combines a SHA-256 digest 
 ## Process pivot
 
 1. Open **Memory DFIR - Process pivot** in Kibana. Set the time range to include both capture and analysis times.
-2. Narrow to one case and host. The process selector and the Investigation tree combine PsTree, PsList, PsScan and PsXView. Each page contains ten process instances. Select **Orphans only** before filtering by PID. Missing parents are relative to the current time range and filters. Links are followed for up to 16 generations.
+2. Narrow to one case and host. The process selector and the Investigation tree combine PsTree, PsList, PsScan and PsXView. Each page contains ten process instances. Select **Orphans only** before filtering by PID. Parent links are computed from the full supplied inventory before filtering or paging.
 3. Click a process. In **Network connections and listeners**, inspect NetScan and NetStat records with local and remote addresses, ports, protocol and state. A listener is not an outbound connection. The count includes duplicate observations from different plugins.
 4. Review **Token SIDs** and **Token privileges**. The user label is a SID-based candidate, not a confirmed owner. The enabled count excludes privileges that are merely present. A dash means no matching evidence. These three panels require raw ingestion in addition to normalized process records.
 5. Remove the process filter chip before selecting another PID. Reused PIDs and multiple runs can share a case and host. Compare timestamps and names. The PID filter includes all matching lifetimes.
 
-Each process plugin has its own 10,000-row budget. At the threshold the inventory stops and displays a warning to avoid false orphans. Token, privilege and network sources each show `limit` at 10,000 rows. A reused PID displays separate start times. Clicking either instance filters by PID and includes evidence from both lifetimes. Narrow filters when the limit is reached. For exact counts in larger investigations, use the local CLI.
+### Process summaries and upgrades
+
+A full, unfiltered normalized ingest writes one document per process instance to `memory-dfir-entities`. Raw records remain in their original indices. The tree and picker now require this index. For old cases, rebuild only the summaries from the original exports with the same case, host and capture time. First inspect the planned count.
+
+```bash
+memdfir elk ingest --source entities --input-dir ./exports --case-id CASE-042 --host-id lab-host --dry-run
+memdfir elk ingest --source entities --input-dir ./exports --case-id CASE-042 --host-id lab-host
+memdfir elk setup-dashboards
+```
+
+Replace `--input-dir ./exports` with `--from-run` for the current image run. Use `--dump-time` if windows.info is unavailable. Without capture time, the process start is used where available. Rows without either timestamp are invisible to a dashboard time filter. Keep the original exports together. The collection fingerprint covers the inventory and contributing artifact files, so changing them creates a new collection. Replaying unchanged files with the same case and host updates the same entity IDs.
+
+Vega requests up to 1,001 summaries to display 1,000 and detect another block. **Next block** applies an Elasticsearch filter after the last ordinal and entity ID. Remove the latest **After process** filter to step back. Remove all such filters before switching cases. **Orphans only** applies to the loaded block. For a full local list use `processes --enriched --orphans`. Results are live, so finish ingestion before paging. No change to Elasticsearch result windows is required.
+
+For reused PIDs a tilde marks socket counts compatible with exactly one observed lifetime. Untimed or ambiguous evidence is excluded from instance counts. Selecting a PID still shows all matching raw records for the case and host, across lifetimes. Filter to a single collection when comparing snapshots. The collection fingerprint identifies exports, not a memory image hash.
 
 The selector uses [Kibana's Vega filter function](https://www.elastic.co/docs/explore-analyze/visualize/custom-visualizations-with-vega). It requires normalized process data. For a raw-only run, use KQL instead.
 

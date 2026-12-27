@@ -2,6 +2,8 @@
 
 ## 0.3.0 (unreleased)
 
+- Share process summaries between `processes --enriched` and Kibana. Browse server-side blocks without loading raw artifacts into Vega. [Rebuild the entity index](docs/elastic.md#process-summaries-and-upgrades) before upgrading existing dashboards.
+
 - Preserve orphaned and scan-only processes in the CLI and Kibana. Show network endpoints, likely accounts and token privileges alongside process evidence.
 
 - Follow a PID across saved exports and findings, reverse-search DLLs, files and IP addresses, and generate a scoped Kibana query. Cache PID summaries in memory and select a PID on the new Kibana dashboard.

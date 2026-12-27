@@ -25,7 +25,8 @@ def bulk_actions(docs, index_name):
         yield {
             "_op_type": "index",
             "_index": index_name,
-            "_id": f"{digest}-{occurrences[digest]}",
+            "_id": (doc["process.entity_id"] if doc.get("event.dataset") == "memdfir.entity"
+                    else f"{digest}-{occurrences[digest]}"),
             "_source": doc,
         }
 
