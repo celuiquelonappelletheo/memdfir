@@ -125,6 +125,14 @@ To compare modules across processes, try `dll kernel32.dll`. For team investigat
 
 At the prompt, use `detectors` and `plugins` to list results, then `detector network_suspicious` or `plugin netscan` to inspect them. Try `findings --severity high`, `processes --suspicious` or `search "powershell"`. Use `next` and `prev` to page through results, then `back` to restore the previous view and its filters. Type `help` for the command list, `plugin --help` for examples or `exit` to leave. [Browse previous runs, filter by PID and export NDJSON](docs/investigate.md). These commands read saved results without rerunning Volatility or connecting to ELK.
 
+### Prebuilt Docker image
+
+With [private registry access](docs/deployment.md#private-container-registry), run the Linux AMD64 or ARM64 image with Volatility 3 included.
+
+```sh
+docker run --rm --network none ghcr.io/celuiquelonappelletheo/memdfir:0.3.0 --version
+```
+
 ## Team investigation with ELK
 
 [Configure your cluster and credentials](docs/elastic.md#1-configure-the-destination) in `.env`, then choose **one** path.

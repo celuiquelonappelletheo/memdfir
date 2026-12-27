@@ -105,7 +105,13 @@ The [container workflow](../.github/workflows/container.yml) runs on stable rele
 
 The workflow builds Linux AMD64 and ARM64 from the tagged source. Each image must pass an offline diagnostic and demo. Trivy reports high and critical vulnerabilities and blocks findings with a known fix. Review unresolved findings in the run log. Each platform gets a CycloneDX inventory. The release includes the multi-platform digest and a release-specific Cosign public key. The private key exists only on the runner. No public transparency log is used. Verification depends on trusting the key from the authenticated GitHub release. Save the key and digest independently.
 
-After a successful run, authenticate to GHCR using an account with package read access. Download `image-digest.txt` and `cosign.pub` from the same release. With Cosign 2.6.6, verify the digest before running it.
+After a successful run, authenticate to GHCR using an account with package read access. Select the [versioned image](https://github.com/users/celuiquelonappelletheo/packages/container/memdfir/1854194747?tag=0.3.0) rather than the separate `.sig` entry. For example, pull the private 0.3.0 image with the following command.
+
+```sh
+docker pull ghcr.io/celuiquelonappelletheo/memdfir:0.3.0
+```
+
+Download `image-digest.txt` and `cosign.pub` from the same release. With Cosign 2.6.6, verify the digest before running it.
 
 ```sh
 image=$(cat image-digest.txt)
