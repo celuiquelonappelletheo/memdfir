@@ -29,5 +29,9 @@ jobs:
         run: bandit -r analyzer -lll
       - name: Audit the installed dependencies including Volatility
         run: |
-          "$RUNNER_TEMP/runtime/bin/python" -m pip freeze --all --exclude memdfir > "$RUNNER_TEMP/runtime.txt"
-          pip-audit --strict --disable-pip --no-deps -r "$RUNNER_TEMP/runtime.txt"
+          runtime="$RUNNER_TEMP/runtime/bin/python"
+          "$runtime" -m pip check
+          # Remove only the local project. All installed dependencies remain in the audit environment.
+          "$runtime" -m pip uninstall -y memdfir
+          packages=$("$runtime" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+          pip-audit --strict --path "$packages"
