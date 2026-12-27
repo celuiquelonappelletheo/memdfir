@@ -1,4 +1,4 @@
-name: Private container release
+name: Container release
 on:
   release:
     types: [published]
@@ -10,11 +10,11 @@ on:
         type: string
 permissions: {}
 concurrency:
-  group: private-container-release
+  group: container-release
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.repository.private && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'release' && !github.event.release.prerelease)
+    if: github.repository == 'celuiquelonappelletheo/memdfir' && !github.event.repository.private && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event_name == 'release' && !github.event.release.prerelease)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: ghcr-release
@@ -68,17 +68,13 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:
           cosign-release: 'v2.6.6'
-      - name: Publish and verify the private image
+      - name: Publish and verify the public image
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           COSIGN_PASSWORD: ""
         run: |
           set -euo pipefail
-          if docker buildx imagetools inspect "$IMAGE:latest" >/dev/null 2>&1; then
-            echo "Refusing to publish to an anonymously readable package"
-            exit 1
-          fi
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
           if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
@@ -102,4 +98,7 @@ jobs:
           for tag in "$VERSION" latest; do
             test "sha256:$(docker buildx imagetools inspect "$IMAGE:$tag" --raw | sha256sum | cut -d' ' -f1)" = "$digest"
           done
+          # Check the public manifest without the publishing credentials.
+          anonymous_config=$(mktemp -d)
+          docker --config "$anonymous_config" manifest inspect "$IMAGE:latest" > /dev/null
           echo "Published $ref" >> "$GITHUB_STEP_SUMMARY"
