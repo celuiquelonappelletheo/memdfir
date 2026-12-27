@@ -110,7 +110,7 @@ memdfir cases show CASE-042
 memdfir investigate --case CASE-042
 ```
 
-For an image run, start with `processes`. Pick a PID and [follow its evidence](docs/investigate.md#follow-a-process).
+For an image run, start with `processes`. Use `processes --enriched` to see possible users, network observations, enabled privileges, DLLs and handles. Add `--orphans` to isolate missing parents. Pick a PID and [follow its evidence](docs/investigate.md#follow-a-process).
 
 ```text
 process 4242
@@ -143,7 +143,7 @@ memdfir elk ingest --from-run --case-id CASE-042 --dry-run
 memdfir elk ingest --from-run --case-id CASE-042
 ```
 
-Both paths send raw plugin records, normalized ECS events for supported plugins and alerts. For alerts alone, use path B with `--source findings`. Replaying unchanged documents preserves their IDs. See [retry behavior](docs/elastic.md#retries-and-document-identity). [Docker team pipeline](docs/deployment.md#team-pipeline-with-docker)
+Both paths send raw plugin records, normalized ECS events for supported plugins and alerts. Unfiltered normalized runs also build the process index used by Kibana when inventory exports are available. For existing cases, [rebuild only the process index](docs/elastic.md#process-summaries-and-upgrades) with `--source entities` before updating the dashboards. For alerts alone, use path B with `--source findings`. Replaying unchanged documents preserves their IDs. See [retry behavior](docs/elastic.md#retries-and-document-identity). [Docker team pipeline](docs/deployment.md#team-pipeline-with-docker)
 
 In Kibana Discover, select a time range covering the capture and filter by `case.id : "CASE-042" and host.id : "pc01"`. See the [Elastic guide](docs/elastic.md) for dashboard setup and troubleshooting.
 

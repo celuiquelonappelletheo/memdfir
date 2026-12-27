@@ -374,7 +374,7 @@ def build_investigation_bundle() -> list[dict]:
     # === Per-category drilldown saved searches (2x2 grid) ===
     for cat in CATEGORIES:
         objs.append(_saved_search(
-            f"md-search-{cat}", f"Alerts â€” {cat}",
+            f"md-search-{cat}", f"Alerts \u2014 {cat}",
             dv_id=ALERTS_DV_ID,
             columns=[
                 "memory_dfir.risk",

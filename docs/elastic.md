@@ -20,7 +20,7 @@ Use the original case ID and output directory. With `--from-run`, memdfir reads 
 memdfir elk ingest --from-run --case-id CASE-042 --dry-run
 ```
 
-For runs with `extraction.json`, a changed export file list blocks raw and normalized replay. Check the destinations before removing `--dry-run`. Do not repeat the import after a successful `analyze --connector elk`. For a JSON-only run, specify `--input-dir` instead of `--from-run`.
+For runs with `extraction.json`, a changed export file list blocks raw, normalized and entity replay. Check the destinations before removing `--dry-run`. Do not repeat the import after a successful `analyze --connector elk`. For a JSON-only run, specify `--input-dir` instead of `--from-run`.
 
 ## 2. Preview the synthetic case
 
@@ -51,7 +51,7 @@ In Kibana Discover, choose an alerts view. Include **15 January 2025 at 12:00 UT
 | `--source normalized` | ECS documents and process summaries on unfiltered runs |
 | `--source entities` | Rebuild process summaries only |
 | `--source raw` | Original plugin rows, which can contain sensitive data |
-| `--source all` | All three sources, also the default when omitted |
+| `--source all` | Normalized events, raw records and findings (default). Unfiltered normalized ingestion includes process summaries when inventory exports are available. |
 
 Use `memdfir elk setup-dashboards` to install the bundled dashboards. Some panels require normalized process data, which the network-only demo does not include.
 
@@ -88,7 +88,7 @@ memdfir elk ingest --source entities --input-dir ./exports --case-id CASE-042 --
 memdfir elk setup-dashboards
 ```
 
-Replace `--input-dir ./exports` with `--from-run` for the current image run. Use `--dump-time` if windows.info is unavailable. Without capture time, the process start is used where available. Rows without either timestamp are invisible to a dashboard time filter. Keep the original exports together. The collection fingerprint covers the inventory and contributing artifact files, so changing them creates a new collection. Replaying unchanged files with the same case and host updates the same entity IDs.
+Entity replay requires unfiltered exports. Omit `--filter`. Replace `--input-dir ./exports` with `--from-run` for the current image run. Use `--dump-time` if windows.info is unavailable. Without capture time, the process start is used where available. Rows without either timestamp are invisible to a dashboard time filter. Keep the original exports together. The collection fingerprint covers the inventory and contributing artifact files, so changing them creates a new collection. Replaying unchanged files with the same case and host updates the same entity IDs.
 
 Vega requests up to 1,001 summaries to display 1,000 and detect another block. **Next block** applies an Elasticsearch filter after the last ordinal and entity ID. Remove the latest **After process** filter to step back. Remove all such filters before switching cases. **Orphans only** applies to the loaded block. For a full local list use `processes --enriched --orphans`. Results are live, so finish ingestion before paging. No change to Elasticsearch result windows is required.
 

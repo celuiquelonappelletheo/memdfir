@@ -71,13 +71,14 @@ class Connector(ABC):
     ) -> dict[str, Any]:
         """Push documents to the backend.
 
-        sources : subset of ['normalized', 'raw', 'findings']
+        sources : subset of ['normalized', 'raw', 'findings', 'entities']
+          - 'entities' rebuilds process summaries from unfiltered exports.
           - 'normalized' and 'raw' read raw Volatility 3 input from
             input_dir/image.vmem_*.json and produce backend-specific docs
             in memory (no intermediate disk files).
           - 'findings' reads output_dir/findings/<detector>.ndjson and
             transforms the neutral findings to backend-specific docs.
-        input_dir : raw Vol3 input directory (required for 'normalized' / 'raw').
+        input_dir : raw Vol3 input directory (required for 'normalized', 'entities' and 'raw').
         filter_stems : if provided, only push files whose stem is in the list.
         Returns a dict with per-source results and totals.
         """

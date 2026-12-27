@@ -5,7 +5,9 @@ Implements the Connector ABC. The CLI dispatches generic actions
 specifics: all backend-specific logic (ECS docs, data views, index
 templates, etc.) lives in this package.
 
-ingest() supports three sources:
+ingest() supports four sources:
+  - 'entities'   : rebuilds process summaries from unfiltered exports.
+                    Also included in full normalized ingestion.
   - 'normalized' : reads raw Vol3 input/image.vmem_*.json, runs the
                     matching normalizer in-memory, pushes ECS docs to
                     memory-dfir-<category>.
@@ -202,7 +204,7 @@ class ELKConnector(Connector):
                                 help="Use exports and findings from the current image run.")
             origin.add_argument("--input-dir", default="input",
                                 help="Raw Vol3 input directory (image.vmem_*.json), "
-                                     "used for sources 'normalized' and 'raw'.")
+                                     "used for sources 'normalized', 'entities' and 'raw'.")
             parser.add_argument("--output-dir", default="output",
                                 help="Output directory (used for source 'findings').")
             parser.add_argument("--case-id", default="CASE-001",

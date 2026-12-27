@@ -30,7 +30,7 @@ TOPICS = {
                  ["detectors", "findings", "plugin"]),
     "findings": (["findings --severity critical", "findings --pid 4242",
                   "findings --export alerts.ndjson"], ["detector", "process"]),
-    "processes": (["processes", "processes --suspicious", "processes --orphans"], ["process", "tree"]),
+    "processes": (["processes", "processes --enriched", "processes --suspicious", "processes --orphans"], ["process", "tree"]),
     "process": (["process 4242", "process --pid 4242"], ["tree", "dlls", "network", "findings"]),
     "home": (["home"], ["back", "overview"]),
     "kibana": (["kibana --pid 4242"], ["process"]),

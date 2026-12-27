@@ -427,8 +427,8 @@ class InvestigationTests(unittest.TestCase):
         from analyzer.connector.elk.kibana.dashboards import DEFAULT_BUNDLE, build_investigation_bundle
         objects = {o["id"]: o for o in build_investigation_bundle()}
         saved = {o["id"]: o for o in map(json.loads, DEFAULT_BUNDLE.read_text("utf8").splitlines())}
+        self.assertEqual(objects, saved)
         for key in ["md-viz-pstree", "md-viz-process-picker"]:
-            self.assertEqual(objects[key], saved[key])
             spec = json.loads(json.loads(saved[key]["attributes"]["visState"])["params"]["spec"])
             self.assertNotIn("width", spec)
             self.assertNotIn("height", spec)
