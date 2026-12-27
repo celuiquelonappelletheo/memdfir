@@ -39,3 +39,20 @@ jobs:
       - run: docker run --rm --network none memdfir:dev detect --input-dir examples/demo --detector network_suspicious
       - name: Verify the installed Volatility catalog in Docker
         run: docker run --rm -i --network none --entrypoint python memdfir:dev - -v < tests/test_catalog.py
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+        with:
+          platforms: arm64
+          image: tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Validate the container on both architectures without publishing
+        env:
+          TRIVY: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/db"
+          docker buildx build --platform linux/arm64 --load --provenance=false -t memdfir:arm64 .
+          docker run --rm --platform linux/arm64 --network none memdfir:arm64 detect --input-dir examples/demo --detector network_suspicious
+          for ref in memdfir:dev memdfir:arm64; do
+            docker save "$ref" -o "$RUNNER_TEMP/scan/image.tar"
+            docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/db:/root/.cache/trivy" "$TRIVY" image --input /scan/image.tar --no-progress --scanners vuln --exit-code 1
+          done

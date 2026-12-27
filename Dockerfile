@@ -1,4 +1,4 @@
-FROM python:3.12-slim AS build
+FROM python:3.12-alpine3.25 AS build
 WORKDIR /src
 COPY pyproject.toml README.md THIRD_PARTY.md LICENSE.md ./
 COPY LICENSES/ LICENSES/
@@ -8,8 +8,8 @@ RUN python -m pip wheel --no-cache-dir --wheel-dir /wheels ".[image]" \
     && python -m pip --python /opt/venv install --no-cache-dir --no-index --find-links=/wheels "memdfir[image]" \
     && python -m pip --python /opt/venv check
 
-FROM python:3.12-slim
-RUN python -m pip uninstall --root-user-action=ignore -y pip
+FROM python:3.12-alpine3.25
+RUN apk upgrade --no-cache && python -m pip uninstall --root-user-action=ignore -y pip
 COPY --from=build /opt/venv /opt/venv
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
