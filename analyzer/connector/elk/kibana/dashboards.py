@@ -446,7 +446,7 @@ def build_investigation_bundle() -> list[dict]:
 
     objs.append(_dashboard(
         "md-dashboard-investigation",
-        "Memory DFIR â€” Investigation",
+        "Memory DFIR - Investigation",
         "Triage dashboard: KPIs, risk/category/MITRE distributions, "
         "top alerts cross-category + per-category drilldowns, process tree.",
         panels=panels,

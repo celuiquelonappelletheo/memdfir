@@ -430,6 +430,8 @@ class InvestigationTests(unittest.TestCase):
         for key in ["md-viz-pstree", "md-viz-process-picker"]:
             self.assertEqual(objects[key], saved[key])
             spec = json.loads(json.loads(saved[key]["attributes"]["visState"])["params"]["spec"])
+            self.assertNotIn("width", spec)
+            self.assertNotIn("height", spec)
             self.assertIn("orphanToggle", {m["name"] for m in spec["marks"] if "name" in m})
             self.assertIn("connections", {d["name"] for d in spec["data"]})
             self.assertNotIn('"stratify"', json.dumps(spec))

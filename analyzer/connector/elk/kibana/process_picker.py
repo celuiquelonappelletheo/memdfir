@@ -21,7 +21,7 @@ def picker_layout():
         })
     return {
         "$schema": "https://vega.github.io/schema/vega/v5.json",
-        "width": 780, "height": 290, "autosize": {"type": "fit-x", "contains": "padding"},
+        "autosize": {"type": "fit", "contains": "padding"},
         "signals": [
             {"name": "page", "value": 0, "on": [
                 {"events": "@previous:click", "update": "max(0, page - 1)"},
