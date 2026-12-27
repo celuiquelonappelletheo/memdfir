@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77.0.3", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memdfir"
+dynamic = ["version"]
+license-files = ["LICENSE.md", "LICENSES/*.txt", "THIRD_PARTY.md"]
+description = "Memory forensics DFIR pipeline : Volatility 3 -> ECS NDJSON -> detectors -> Elasticsearch/Kibana"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{name = "memdfir"}]
+
+# Pin direct dependencies for consistent installations.
+dependencies = [
+    "prompt-toolkit==3.0.52",
+    "pydantic==2.13.4",
+    "elasticsearch==9.4.0",
+]
+
+[project.optional-dependencies]
+image = ["volatility3==2.28.0", "rich==14.2.0"]
+
+[project.scripts]
+memdfir = "analyzer.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "analyzer.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["analyzer*"]
+exclude = ["tests*", "logs*", "input*", "output*", "venv*"]
+
+[tool.setuptools.package-data]
+"analyzer.connector.elk.kibana" = ["assets/*.json", "assets/dashboards/*.ndjson"]

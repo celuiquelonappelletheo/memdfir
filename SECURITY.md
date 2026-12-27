@@ -1,0 +1,20 @@
+# Safe handling
+
+Memory images and their exports can contain credentials, personal data and internal infrastructure details. Treat the entire case directory, reports, terminal recordings and logs as sensitive.
+
+## Before running a case
+
+- Use an isolated, unprivileged workspace. Keep evidence read-only and restrict access to the output directory. Set retention and backup rules before collecting data.
+- Use trusted Volatility installations, plugins and symbol caches. The executable selected by `--vol-path` runs with your permissions. Inspect the working directory and configuration before starting.
+- Both image and JSON analysis keep results local unless you select a connector. Volatility can still download symbols. For offline work, prepopulate symbols, use `--vol-offline` and enforce isolation at the network boundary.
+- Run the synthetic [first case](docs/first-case.md) before processing evidence. A successful command does not guarantee complete coverage. Review missing inputs, plugin diagnostics and skipped detectors.
+
+## When sharing results
+
+Use a dedicated [Elastic destination](docs/elastic.md) with scoped credentials. Review the destination, case and sources with `elk ingest --dry-run`. Raw ingestion may expose material outside the detector results. Keep certificate verification enabled and configure the trusted CA for private services. See [Elastic TLS configuration](https://www.elastic.co/docs/reference/elasticsearch/clients/python/configuration).
+
+Keep secrets outside version control and build contexts. Use synthetic data for reports and tests. Review staged files before pushing. If a secret was exposed, revoke it and review access logs.
+
+## Reporting a vulnerability
+
+Use GitHub's private vulnerability reporting option if available, or arrange a private channel with the maintainer. Include the version, platform, impact and a minimal synthetic example. Never post real case files, tokens, internal URLs or unredacted logs in an issue.

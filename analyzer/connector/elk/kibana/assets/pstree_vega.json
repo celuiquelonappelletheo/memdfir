@@ -1,0 +1,148 @@
+{
+  "$schema": "https://vega.github.io/schema/vega/v5.json",
+  "description": "Memory DFIR - Process tree reconstruction from windows.pstree (Vega tidy tree layout)",
+  "width": 1100,
+  "height": 700,
+  "padding": 5,
+
+  "signals": [
+    { "name": "labels", "value": true,
+      "bind": { "input": "checkbox" } },
+    { "name": "layout", "value": "tidy",
+      "bind": { "input": "radio", "options": ["tidy", "cluster"] } },
+    { "name": "links", "value": "diagonal",
+      "bind": { "input": "select", "options": ["line", "curve", "diagonal", "orthogonal"] } }
+  ],
+
+  "data": [
+    {
+      "name": "raw",
+      "url": {
+        "%context%": true,
+        "%timefield%": "@timestamp",
+        "index": "memory-dfir-process",
+        "body": {
+          "size": 10000,
+          "_source": [
+            "process.pid",
+            "process.name",
+            "process.entity_id",
+            "process.parent.entity_id",
+            "process.executable",
+            "process.command_line",
+            "volatility.pstree.depth",
+            "volatility.pstree.tree_path",
+            "volatility.pstree.is_root",
+            "volatility.pstree.children_count",
+            "host.id",
+            "case.id"
+          ],
+          "query": {
+            "bool": {
+              "filter": [
+                { "term": { "event.dataset": "volatility.pstree" } }
+              ]
+            }
+          }
+        }
+      },
+      "format": { "property": "hits.hits" },
+      "transform": [
+        { "type": "formula", "as": "id",       "expr": "datum._source['process.entity_id']" },
+        { "type": "formula", "as": "parent",   "expr": "datum._source['process.parent.entity_id']" },
+        { "type": "formula", "as": "name",     "expr": "datum._source['process.name']" },
+        { "type": "formula", "as": "pid",      "expr": "datum._source['process.pid']" },
+        { "type": "formula", "as": "path",     "expr": "datum._source['process.executable']" },
+        { "type": "formula", "as": "cmd",      "expr": "datum._source['process.command_line']" },
+        { "type": "formula", "as": "depth_v",  "expr": "datum._source['volatility.pstree.depth']" },
+        { "type": "formula", "as": "treepath", "expr": "datum._source['volatility.pstree.tree_path']" }
+      ]
+    },
+    {
+      "name": "tree",
+      "source": "raw",
+      "transform": [
+        { "type": "stratify", "key": "id", "parentKey": "parent" },
+        {
+          "type": "tree",
+          "method": { "signal": "layout" },
+          "size": [{ "signal": "height" }, { "signal": "width - 250" }],
+          "separation": { "signal": "false" },
+          "as": ["y", "x", "depth", "children"]
+        }
+      ]
+    },
+    {
+      "name": "links",
+      "source": "tree",
+      "transform": [
+        { "type": "treelinks" },
+        {
+          "type": "linkpath",
+          "orient": "horizontal",
+          "shape": { "signal": "links" }
+        }
+      ]
+    }
+  ],
+
+  "scales": [
+    {
+      "name": "color",
+      "type": "ordinal",
+      "domain": { "data": "tree", "field": "depth" },
+      "range": { "scheme": "category10" }
+    }
+  ],
+
+  "marks": [
+    {
+      "type": "path",
+      "from": { "data": "links" },
+      "encode": {
+        "update": {
+          "path": { "field": "path" },
+          "stroke": { "value": "#cccccc" },
+          "strokeWidth": { "value": 1.2 }
+        }
+      }
+    },
+    {
+      "type": "symbol",
+      "from": { "data": "tree" },
+      "encode": {
+        "enter": {
+          "size": { "value": 110 },
+          "stroke": { "value": "#222" }
+        },
+        "update": {
+          "x":    { "field": "x" },
+          "y":    { "field": "y" },
+          "fill": { "scale": "color", "field": "depth" },
+          "tooltip": {
+            "signal": "{title: datum.name, PID: datum.pid, Path: datum.path, Cmd: datum.cmd, TreePath: datum.treepath}"
+          }
+        }
+      }
+    },
+    {
+      "type": "text",
+      "from": { "data": "tree" },
+      "encode": {
+        "enter": {
+          "text": { "signal": "datum.name + ' (' + datum.pid + ')'" },
+          "fontSize": { "value": 10 },
+          "baseline": { "value": "middle" }
+        },
+        "update": {
+          "x":     { "field": "x" },
+          "y":     { "field": "y" },
+          "dx":    { "signal": "datum.children ? -10 : 10" },
+          "align": { "signal": "datum.children ? 'right' : 'left'" },
+          "opacity": { "signal": "labels ? 1 : 0" },
+          "fill":  { "value": "#111" }
+        }
+      }
+    }
+  ]
+}

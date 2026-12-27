@@ -1,0 +1,41 @@
+name: Offline tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  tests:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python .github/check_repository.py
+      - run: python -m pip install ".[image]"
+      - run: command -v vol
+      - run: memdfir --version
+      - run: memdfir doctor --local --input-dir examples/demo
+      - run: python -m unittest discover -s tests -v
+      - run: memdfir detect --input-dir examples/demo --detector network_suspicious --case-id DEMO
+      - run: memdfir investigate --case DEMO --input-dir examples/demo network --pid 4242 | grep demo.exe
+      - run: test "$(wc -l < output/findings/case-DEMO/*/network_suspicious.ndjson)" -eq 1
+  docker:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker compose config --quiet
+      - run: docker build -t memdfir:dev .
+      - run: docker run --rm --network none memdfir:dev | grep "QUICK START"
+      - run: docker run --rm --network none memdfir:dev doctor --local --input-dir examples/demo
+      - run: docker run --rm --network none memdfir:dev detect --input-dir examples/demo --detector network_suspicious
+      - name: Verify the installed Volatility catalog in Docker
+        run: docker run --rm -i --network none --entrypoint python memdfir:dev - -v < tests/test_catalog.py

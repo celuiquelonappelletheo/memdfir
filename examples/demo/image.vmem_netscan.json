@@ -1,0 +1,13 @@
+[
+  {
+    "Created": "2025-01-15T12:00:00Z",
+    "Proto": "TCPv4",
+    "State": "LISTENING",
+    "LocalAddr": "0.0.0.0",
+    "LocalPort": 3389,
+    "ForeignAddr": "0.0.0.0",
+    "ForeignPort": 0,
+    "PID": 4242,
+    "Owner": "demo.exe"
+  }
+]

@@ -1,0 +1,91 @@
+PUT _index_template/memory-dfir
+{
+  "index_patterns": ["memory-dfir-*"],
+  "priority": 500,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "index.mapping.total_fields.limit": 5000
+    },
+    "mappings": {
+      "dynamic_templates": [
+        {
+          "volatility_strings_keyword": {
+            "path_match": "volatility.*",
+            "match_mapping_type": "string",
+            "mapping": {
+              "type": "keyword",
+              "ignore_above": 8192
+            }
+          }
+        },
+        {
+          "memory_dfir_strings_keyword": {
+            "path_match": "memory_dfir.*",
+            "match_mapping_type": "string",
+            "mapping": {
+              "type": "keyword",
+              "ignore_above": 8192
+            }
+          }
+        },
+        {
+          "all_strings_keyword": {
+            "match_mapping_type": "string",
+            "mapping": {
+              "type": "keyword",
+              "ignore_above": 2048
+            }
+          }
+        }
+      ],
+      "properties": {
+        "@timestamp":                   { "type": "date" },
+
+        "event.module":                 { "type": "keyword" },
+        "event.dataset":                { "type": "keyword" },
+        "event.kind":                   { "type": "keyword" },
+        "event.category":               { "type": "keyword" },
+        "event.severity":               { "type": "long" },
+        "event.risk_score":             { "type": "long" },
+
+        "case.id":                      { "type": "keyword" },
+        "host.id":                      { "type": "keyword" },
+        "host.name":                    { "type": "keyword" },
+        "host.os.platform":             { "type": "keyword" },
+        "host.os.family":               { "type": "keyword" },
+        "host.os.type":                 { "type": "keyword" },
+        "host.os.version":              { "type": "keyword" },
+        "host.os.kernel":               { "type": "keyword" },
+        "host.os.full":                 { "type": "keyword" },
+        "host.architecture":            { "type": "keyword" },
+        "host.cpu.cores":               { "type": "long" },
+
+        "process.pid":                  { "type": "long" },
+        "process.parent.pid":           { "type": "long" },
+        "process.entity_id":            { "type": "keyword" },
+        "process.parent.entity_id":     { "type": "keyword" },
+        "process.parent.name":          { "type": "keyword" },
+        "process.name":                 { "type": "keyword" },
+        "process.start":                { "type": "date" },
+        "process.end":                  { "type": "date" },
+        "process.thread.count":         { "type": "long" },
+        "process.executable":           { "type": "keyword" },
+        "process.command_line": {
+          "type": "text",
+          "fields": {
+            "keyword": { "type": "keyword", "ignore_above": 8192 }
+          }
+        },
+
+        "threat.technique.id":          { "type": "keyword" },
+        "threat.technique.name":        { "type": "keyword" }
+      }
+    }
+  },
+  "_meta": {
+    "description": "memdfir - unified template for memory-dfir-* indices",
+    "version": 1
+  }
+}

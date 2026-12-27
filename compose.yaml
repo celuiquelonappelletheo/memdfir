@@ -1,0 +1,13 @@
+services:
+  memdfir:
+    build: .
+    image: memdfir:dev
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./input:/evidence:ro
+      - ./output:/work/output
+      - symbols:/cache
+volumes:
+  symbols:
