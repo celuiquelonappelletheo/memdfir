@@ -3,11 +3,19 @@ from __future__ import annotations
 
 import json as _json
 import ssl
+from urllib import request as urlreq
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from typing import Any, Optional
 
 from analyzer.connector.elk.kibana.base import (
     KibanaAuthError, KibanaConnectionError, KibanaError,
 )
+
+
+class _NoRedirect(urlreq.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class KibanaClient:
@@ -23,6 +31,10 @@ class KibanaClient:
         ca_cert: Optional[str] = None,
         timeout: int = 30,
     ) -> None:
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None
+                or parsed.query or parsed.fragment or any(c.isspace() or not c.isprintable() for c in url)):
+            raise ValueError("Expected an HTTP(S) Kibana base URL without credentials, query or fragment")
         self.url = url.rstrip("/")
         self.timeout = timeout
         self._user = user
@@ -34,12 +46,29 @@ class KibanaClient:
         else:
             self._ssl_ctx = ssl._create_unverified_context()
 
+        self._opener = urlreq.build_opener(_NoRedirect(), urlreq.HTTPSHandler(context=self._ssl_ctx))
+
+    def _send(self, req):
+        try:
+            with self._opener.open(req, timeout=self.timeout) as response:
+                payload = response.read().decode("utf-8")
+                return _json.loads(payload) if payload else {}
+        except HTTPError as exc:
+            exc.close()
+            if exc.code in (401, 403):
+                raise KibanaAuthError(f"Kibana rejected authentication ({exc.code})") from None
+            if 300 <= exc.code < 400:
+                raise KibanaError("Kibana redirect refused. Configure the final service URL.") from None
+            raise KibanaError(f"Kibana HTTP {exc.code}") from None
+        except (URLError, OSError):
+            raise KibanaConnectionError("Could not reach Kibana. Check URL and TLS settings.") from None
+        except (ValueError, RecursionError):
+            raise KibanaError("Invalid Kibana response") from None
+
     # === Internal HTTP ============================================
 
     def _request(self, method: str, path: str,
                  body: Optional[dict] = None) -> dict[str, Any]:
-        from urllib import request as urlreq
-        from urllib.error import HTTPError, URLError
 
         full_url = f"{self.url}{path}"
         data = _json.dumps(body).encode("utf-8") if body is not None else None
@@ -54,30 +83,7 @@ class KibanaClient:
             cred = base64.b64encode(f"{self._user}:{self._password}".encode()).decode()
             req.add_header("Authorization", f"Basic {cred}")
 
-        try:
-            with urlreq.urlopen(req, timeout=self.timeout,
-                                context=self._ssl_ctx) as resp:
-                payload = resp.read().decode("utf-8")
-                return _json.loads(payload) if payload else {}
-        except HTTPError as e:
-            body_txt = ""
-            try:
-                body_txt = e.read().decode("utf-8")
-            except Exception:
-                pass
-            if e.code in (401, 403):
-                raise KibanaAuthError(
-                    f"Kibana rejected authentication ({e.code}) : {body_txt[:200]}"
-                ) from e
-            raise KibanaError(
-                f"HTTP {e.code} {method} {path} : {body_txt[:300]}"
-            ) from e
-        except URLError as e:
-            raise KibanaConnectionError(
-                f"Could not reach {full_url} : {e.reason}"
-            ) from e
-        except Exception as e:
-            raise KibanaError(f"Unexpected error during {method} {path} : {e}") from e
+        return self._send(req)
 
     # === Public API ===============================================
 
@@ -128,8 +134,6 @@ class KibanaClient:
         ndjson_bytes : raw NDJSON bytes (one saved object per line).
         Returns Kibana JSON {success, successCount, errors[], warnings[]}.
         """
-        from urllib import request as urlreq
-        from urllib.error import HTTPError, URLError
         import uuid
 
         params = []
@@ -162,19 +166,7 @@ class KibanaClient:
             cred = base64.b64encode(f"{self._user}:{self._password}".encode()).decode()
             req.add_header("Authorization", f"Basic {cred}")
 
-        try:
-            with urlreq.urlopen(req, timeout=self.timeout, context=self._ssl_ctx) as resp:
-                payload = resp.read().decode("utf-8")
-                return _json.loads(payload) if payload else {}
-        except HTTPError as e:
-            body_txt = ""
-            try: body_txt = e.read().decode("utf-8")
-            except Exception: pass
-            if e.code in (401, 403):
-                raise KibanaAuthError(f"Kibana rejected authentication ({e.code}) : {body_txt[:200]}") from e
-            raise KibanaError(f"HTTP {e.code} _import : {body_txt[:300]}") from e
-        except URLError as e:
-            raise KibanaConnectionError(f"Could not reach {full_url} : {e.reason}") from e
+        return self._send(req)
 
     def find_saved_objects(self, types: list[str], search: Optional[str] = None,
                            per_page: int = 1000) -> list[dict[str, Any]]:

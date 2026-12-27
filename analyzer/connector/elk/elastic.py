@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 from analyzer.connector.base import (
     Connector,
@@ -211,6 +212,10 @@ class ElasticConnector:
     ) -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", index_prefix):
             raise ConnectorError("Use a lowercase index prefix starting with a letter or digit.")
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None
+                or parsed.query or parsed.fragment or any(c.isspace() or not c.isprintable() for c in url)):
+            raise ConnectorError("Expected an HTTP(S) Elasticsearch base URL without credentials, query or fragment")
         self.url = url
         self.index_prefix = index_prefix
         self.bulk_size = bulk_size
@@ -315,32 +320,28 @@ class ElasticConnector:
                 raise_on_exception=False,
             )
         except Exception as e:
-            raise ConnectorError(f"Bulk indexing failed for {index_name} : {e}") from e
+            raise ConnectorError("Bulk indexing failed") from e
         errors_list = errors if isinstance(errors, list) else []
 
-        # Group errors by signature.
+        # Error bodies can echo the original evidence or credentials.
         agg: Counter = Counter()
-        samples: dict[str, str] = {}
-        for err_item in errors_list:
-            try:
-                inner = next(iter(err_item.values())) if isinstance(err_item, dict) else {}
-                err_obj = inner.get("error", {}) if isinstance(inner, dict) else {}
-                etype = err_obj.get("type", "unknown")
-                reason = err_obj.get("reason", "")
-                short = reason[:200] if reason else ""
-                key = f"{etype} :: {short}"
-                agg[key] += 1
-                if key not in samples:
-                    samples[key] = reason[:500]
-            except Exception:
-                agg["malformed_error_payload"] += 1
+        sanitized = []
+        for item in errors_list:
+            inner = next(iter(item.values()), {}) if isinstance(item, dict) else {}
+            error = inner.get("error") if isinstance(inner, dict) else None
+            kind = error.get("type") if isinstance(error, dict) else None
+            if kind not in ("mapper_parsing_exception", "document_parsing_exception", "security_exception",
+                            "es_rejected_execution_exception", "illegal_argument_exception"):
+                kind = "indexing_error"
+            agg[kind] += 1
+            sanitized.append({"type": kind})
 
         return {
             "index":   index_name,
             "success": success,
-            "errors":  errors_list,
+            "errors":  sanitized,
             "errors_summary": [
-                {"signature": k, "count": v, "sample_reason": samples.get(k, "")}
+                {"signature": k, "count": v}
                 for k, v in agg.most_common()
             ],
             "total":   len(docs),

@@ -13,6 +13,10 @@ Memory images and their exports can contain credentials, personal data and inter
 
 Use a dedicated [Elastic destination](docs/elastic.md) with scoped credentials. Review the destination, case and sources with `elk ingest --dry-run`. Raw ingestion may expose material outside the detector results. Keep certificate verification enabled and configure the trusted CA for private services. See [Elastic TLS configuration](https://www.elastic.co/docs/reference/elasticsearch/clients/python/configuration).
 
+JSON exports and plugin selection files are limited to 256 nested arrays or objects. The reader loads one complete export into memory. Set resource limits when handling untrusted inputs.
+
+Configure the final HTTP(S) endpoint directly. Kibana redirects are refused. Keep authentication in the dedicated credential settings and never embed it in service URLs. Connector reports retain error categories and counts. Treat diagnostic logs and results as sensitive even when a summary is redacted.
+
 Keep secrets outside version control and build contexts. Use synthetic data for reports and tests. Review staged files before pushing. If a secret was exposed, revoke it and review access logs.
 
 ## Reporting a vulnerability

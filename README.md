@@ -1,5 +1,10 @@
 # memdfir · Windows memory forensics
 
+[![Offline tests](https://github.com/celuiquelonappelletheo/memdfir/actions/workflows/tests.yml/badge.svg)](https://github.com/celuiquelonappelletheo/memdfir/actions/workflows/tests.yml)
+[![Security checks](https://github.com/celuiquelonappelletheo/memdfir/actions/workflows/security.yml/badge.svg)](https://github.com/celuiquelonappelletheo/memdfir/actions/workflows/security.yml)
+
+Python 3.10+ | Volatility 3 | Docker AMD64 and ARM64 | [Roadmap](ROADMAP.md) | [Contributing](CONTRIBUTING.md)
+
 **Give memdfir a Windows memory image. It runs Volatility 3, ranks suspicious activity and shows the evidence behind each alert.** Investigate in your terminal or send the results to Elasticsearch and Kibana for your team.
 
 [Quick start](#quick-start) · [Local CLI](#local-investigation) · [ELK pipeline](#team-investigation-with-elk) · [Docker](docs/deployment.md#docker-compose) · [Detector reference](docs/reference.md) · [Safe handling](SECURITY.md)
@@ -32,6 +37,20 @@ Use `python3` or `py` if needed. If you downloaded a ZIP, run the last command i
 ```
 
 **Why did it fire?** The `unexpected_listener` rule flagged `demo.exe` listening on the port commonly used for Remote Desktop. Check PID 4242 and its parent in the process tree. A listener alone does not establish that anyone connected.
+
+Follow the same PID without rerunning detection.
+
+```sh
+python -m analyzer.cli investigate --case DEMO --input-dir examples/demo network --pid 4242
+```
+
+```text
+SOURCE   PID   OWNER     PROTO  LOCAL         REMOTE     STATE
+-------  ----  --------  -----  ------------  ---------  ---------
+netscan  4242  demo.exe  TCPv4  0.0.0.0:3389  0.0.0.0:0  LISTENING
+```
+
+The demo contains only NetScan. A full capture adds process ancestry, DLLs and token evidence when the corresponding plugins succeed. See the [investigation guide](docs/investigate.md).
 
 ## Install for real captures
 
@@ -71,6 +90,9 @@ flowchart LR
     C --> D["Six detectors"]
     D --> E["Terminal and NDJSON"]
     C -->|Raw and normalized events| F["Elasticsearch"]
+    C --> H["Process summaries"]
+    H --> E
+    H -->|Entity index| F
     D -->|Alerts| F
     F --> G["Kibana"]
 ```
@@ -124,6 +146,14 @@ home
 To compare modules across processes, try `dll kernel32.dll`. For team investigations, select a PID on the [Kibana Process pivot dashboard](docs/elastic.md#process-pivot) or type `kibana` in the process view to print the corresponding KQL filter.
 
 At the prompt, use `detectors` and `plugins` to list results, then `detector network_suspicious` or `plugin netscan` to inspect them. Try `findings --severity high`, `processes --suspicious` or `search "powershell"`. Use `next` and `prev` to page through results, then `back` to restore the previous view and its filters. Type `help` for the command list, `plugin --help` for examples or `exit` to leave. [Browse previous runs, filter by PID and export NDJSON](docs/investigate.md). These commands read saved results without rerunning Volatility or connecting to ELK.
+
+### Prebuilt Docker image
+
+With [private registry access](docs/deployment.md#private-container-registry), run the Linux AMD64 or ARM64 image with Volatility 3 included.
+
+```sh
+docker run --rm --network none ghcr.io/celuiquelonappelletheo/memdfir:0.3.0 --version
+```
 
 ## Team investigation with ELK
 
