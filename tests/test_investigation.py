@@ -398,6 +398,10 @@ class InvestigationTests(unittest.TestCase):
         states = {r["PID"]: r["parent_state"] for r in rows}
         self.assertEqual([states[n] for n in range(12, 17)],
                          ["ambiguous", "cycle", "cycle", "time conflict", "unknown"])
+        timeline = self.view("timeline", "--pid", "11")
+        self.assertIn("orphan.exe", timeline)
+        self.assertIn("later.exe", timeline)
+        self.assertIn("PID-level evidence only", self.view("process", "11"))
         screen = self.view("processes", "--orphans")
         self.assertIn("orphan.exe", screen)
         self.assertNotIn("later.exe", screen)

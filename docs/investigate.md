@@ -185,7 +185,7 @@ Image analyses store their exports alongside the findings. The prompt stays on t
 | `process --pid 4520` | Matching pslist, psscan, psxview, cmdline, netscan, netstat, malfind, getsids, privileges and finding records. Compare timestamps and names because PIDs can be reused. |
 | `tree` | Reconstructed hierarchy across pstree, pslist, psscan and psxview. Use `tree --pid 4520` for one branch. |
 | `network --pid 4520` | Socket records from netscan and netstat. Both plugins can report the same connection. |
-| `timeline --pid 4520` | Process creation and exit from pslist plus socket creation from netscan and netstat. All times are UTC. Timestamps without an offset are treated as UTC. Missing or invalid times are skipped. |
+| `timeline --pid 4520` | Process creation and exit from the merged process inventory (one row per PID and start time) plus socket creation from netscan and netstat. All times are UTC. Timestamps without an offset are treated as UTC. Missing or invalid times are skipped. |
 | `search "powershell"` | Case-insensitive literal search across serialized finding and artifact records, including field names. Each plugin file is loaded separately. Matches can appear in multiple sources. |
 
 ## Run one command or export results

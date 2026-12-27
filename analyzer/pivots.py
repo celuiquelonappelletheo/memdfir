@@ -218,6 +218,10 @@ def overview(case, pid):
     def for_pid(*plugins):
         return [r for r in case.records(*plugins) if str(pid_of(r)) == str(pid)]
 
+    ambiguous = len(names) > 1 or len({r.get("CreateTime") for _, r in identities}) > 1
+    if ambiguous:
+        info.append(Text("PID-level evidence only. No token, socket, DLL or finding is assigned "
+                         "to a specific instance.", style="yellow"))
     sid_rows = for_pid("getsids")
     users = {r["SID"]: r.get("Name") or r["SID"] for r in sid_rows
              if re.fullmatch(r"S-1-5-(18|19|20|(90|96)-0-[0-9]+|21-[0-9]+-[0-9]+-[0-9]+-(50[01]|[1-9][0-9]{3,}))",
@@ -229,7 +233,9 @@ def overview(case, pid):
         account = "ambiguous" if users else "unresolved"
     info.append(Text("Likely user   " + account + "   | sids"))
     rights = for_pid("privileges")
-    if rights:
+    if rights and ambiguous:
+        info.append(Text("Privileges    ambiguous   | privileges", style="yellow"))
+    elif rights:
         enabled = sorted({safe(r["Privilege"]) for r in rights
                           if "Enabled" in str(r.get("Attributes")).split(",") and r.get("Privilege")})
         present = {r.get("Privilege") for r in rights if "Present" in str(r.get("Attributes")).split(",")}
@@ -249,7 +255,7 @@ def overview(case, pid):
     else:
         network.append(Text("No matching sockets." if any(k in case.files for k in REVERSE["ip"])
                             else "Network exports unavailable.", style="dim"))
-    panel("NETWORK", Group(*network))
+    panel("NETWORK (shared PID)" if ambiguous else "NETWORK", Group(*network))
 
     branch = list(tree(case, pid)) if any(n in case.files for n in inventory) else []
     forest = Tree("", hide_root=True, guide_style="dim")
@@ -293,7 +299,7 @@ def overview(case, pid):
         findings.append(Text(f"Use findings for all {len(alerts)} matches.", style="dim"))
     if not alerts:
         findings.append(Text("No findings linked to this PID.", style="dim"))
-    panel("FINDINGS", Group(*findings))
+    panel("FINDINGS (shared PID)" if ambiguous else "FINDINGS", Group(*findings))
 
     columns = max(1, min(3, (console.width - 4) // 24))
     grid = Table.grid(expand=True, padding=(0, 2))
@@ -308,7 +314,7 @@ def overview(case, pid):
                       Text(str(value) if available else "-", style="cyan" if available else "dim")])
     for i in range(0, len(cells), columns * 2):
         grid.add_row(*cells[i:i + columns * 2])
-    panel("ARTIFACTS", Group(grid, Text("Rows across available exports. - = unavailable", style="dim")))
+    panel("ARTIFACTS (shared PID)" if ambiguous else "ARTIFACTS", Group(grid, Text("Rows across available exports. - = unavailable", style="dim")))
     return name
 
 

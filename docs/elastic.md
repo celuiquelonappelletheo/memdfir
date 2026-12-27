@@ -77,7 +77,7 @@ Each bulk action uses an explicit document ID. The ID combines a SHA-256 digest 
 4. Review **Token SIDs** and **Token privileges**. The user label is a SID-based candidate, not a confirmed owner. The enabled count excludes privileges that are merely present. A dash means no matching evidence. These three panels require raw ingestion in addition to normalized process records.
 5. Remove the process filter chip before selecting another PID. Reused PIDs and multiple runs can share a case and host. Compare timestamps and names. The PID filter includes all matching lifetimes.
 
-Each Vega source requests up to 10,000 rows. Narrow filters when the limit is reached. For exact counts in larger investigations, use the local CLI.
+Each process plugin has its own 10,000-row budget. At the threshold the inventory stops and displays a warning to avoid false orphans. Token, privilege and network sources each show `limit` at 10,000 rows. A reused PID displays separate start times. Clicking either instance filters by PID and includes evidence from both lifetimes. Narrow filters when the limit is reached. For exact counts in larger investigations, use the local CLI.
 
 The selector uses [Kibana's Vega filter function](https://www.elastic.co/docs/explore-analyze/visualize/custom-visualizations-with-vega). It requires normalized process data. For a raw-only run, use KQL instead.
 

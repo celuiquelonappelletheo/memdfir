@@ -65,9 +65,13 @@ def evidence_sources():
 
 def inventory_sources():
     datasets = ["volatility." + p for p in ("pstree", "pslist", "psscan", "psxview")]
-    sightings = hits("sightings", datasets, [
-        "event.dataset", "process.pid", "process.parent.pid", "process.name", "process.start", "process.end"])
-    sightings["url"]["index"] = "memory-dfir-process"
+    inputs = []
+    for dataset in datasets:
+        data = hits(dataset.split(".")[-1], [dataset], [
+            "event.dataset", "process.pid", "process.parent.pid", "process.name", "process.start", "process.end"])
+        data["url"]["index"] = "memory-dfir-process"
+        inputs.append(data)
+    sightings = {"name": "sightings", "source": [d["name"] for d in inputs], "transform": []}
     sightings["transform"].extend([
         formula("key", "{case_id:datum._source['case.id'], host:datum._source['host.id'], "
                 "pid:datum._source['process.pid'], image:datum._source['process.name']}"),
@@ -109,7 +113,7 @@ def inventory_sources():
         formula("state", f"({cycle}) ? 'cycle' : datum.status"),
         formula("link", "datum.state == 'linked' ? datum.nextParent : null"),
     ])
-    return [sightings, nodes, checked]
+    return [*inputs, sightings, nodes, checked]
 
 
 def process_spec(tree=False):
@@ -143,14 +147,21 @@ def process_spec(tree=False):
                            "values": [field], "as": [target], "default": "-"})
         transforms.append(formula(target + "Label", f"length(data('{raw}')) >= 10000 ? 'limit' : datum.instances > 1 ? 'ambiguous' : datum.{target}"))
     transforms.append({"type": "window", "ops": ["row_number"], "as": ["position"]})
+    # Do not infer missing parents or PID uniqueness from a potentially partial inventory.
+    limit = " || ".join(f"length(data('{n}')) >= 10000" for n in ("pstree", "pslist", "psscan", "psxview"))
+    spec["signals"].append({"name": "inventoryLimit", "update": limit})
+    transforms.insert(0, {"type": "filter", "expr": "!inventoryLimit"})
     marks = spec["marks"]
+    status = marks[-2]["encode"]["update"]["text"]
+    status["signal"] = ("inventoryLimit ? 'Process limit reached. Narrow filters or use CLI.' : "
+                        + status["signal"])
     style = marks[-1]["encode"]["update"]
     style["fontSize"] = {"value": 13}
     style["text"]["signal"] = ("datum.key.pid + '  ' + datum.key.image + "
                                "'  | Network ' + datum.networkLabel + '  | User? ' + datum.userLabel + "
                                "'  | Enabled ' + datum.enabledLabel + '  | ' + datum.key.host + ' / ' + datum.key.case_id")
     style["text"]["signal"] = ("(datum.state == 'linked' || datum.state == 'root' ? '' : '[' + datum.state + '] ') + "
-                               "(datum.instances > 1 ? '[PID reused] ' : '') + " + style["text"]["signal"])
+                               "(datum.instances > 1 ? '[PID reused] ' + datum.start + ' ' : '') + " + style["text"]["signal"])
     if tree:
         style["x"] = {"signal": "min(12,datum.depth)*18"}
         style["text"]["signal"] = "(datum.depth ? '\\u2514\\u2500 ' : '') + " + style["text"]["signal"]

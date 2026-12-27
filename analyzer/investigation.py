@@ -166,7 +166,7 @@ class Case:
                     yield {"source": "findings", "record": a}
             return
         required = {"processes": ("pslist", "pstree", "psscan", "psxview"),
-                    "network": ("netscan", "netstat"), "timeline": ("pslist", "netscan", "netstat")}
+                    "network": ("netscan", "netstat"), "timeline": ("pstree", "pslist", "psscan", "psxview", "netscan", "netstat")}
         if not any(n in self.files for n in required[cmd]):
             raise ValueError("Missing exports: " + " or ".join(required[cmd]))
         if cmd == "processes":
@@ -183,9 +183,12 @@ class Case:
                         yield {**r, "source": name}
         elif cmd == "timeline":
             events = []
-            for name in required[cmd]:
-                fields = ("CreateTime", "ExitTime") if name == "pslist" else ("Created",)
-                for r in self.records(name):
+            processes = (list(pivots.inventory(self)) if any(n in self.files for n in required["processes"])
+                         else [])
+            for source in ("processes", *required["network"]):
+                fields = ("CreateTime", "ExitTime") if source == "processes" else ("Created",)
+                for r in processes if source == "processes" else self.records(source):
+                    name = r["sources"][0] if source == "processes" else source
                     if not selected(r.get("PID")):
                         continue
                     for field in fields:

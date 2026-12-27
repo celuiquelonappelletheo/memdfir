@@ -55,6 +55,10 @@
           "update": "!orphans"
         }
       ]
+    },
+    {
+      "name": "inventoryLimit",
+      "update": "length(data('pstree')) >= 10000 || length(data('pslist')) >= 10000 || length(data('psscan')) >= 10000 || length(data('psxview')) >= 10000"
     }
   ],
   "data": [
@@ -266,7 +270,7 @@
       ]
     },
     {
-      "name": "sightings",
+      "name": "pstree",
       "url": {
         "%context%": true,
         "%timefield%": "@timestamp",
@@ -287,9 +291,120 @@
           "post_filter": {
             "terms": {
               "event.dataset": [
-                "volatility.pstree",
-                "volatility.pslist",
-                "volatility.psscan",
+                "volatility.pstree"
+              ]
+            }
+          }
+        }
+      },
+      "format": {
+        "property": "hits.hits"
+      },
+      "transform": [
+        {
+          "type": "filter",
+          "expr": "isValid(datum._source['case.id']) && isValid(datum._source['host.id'])"
+        }
+      ]
+    },
+    {
+      "name": "pslist",
+      "url": {
+        "%context%": true,
+        "%timefield%": "@timestamp",
+        "index": "memory-dfir-process",
+        "body": {
+          "size": 10000,
+          "track_total_hits": true,
+          "_source": [
+            "case.id",
+            "host.id",
+            "event.dataset",
+            "process.pid",
+            "process.parent.pid",
+            "process.name",
+            "process.start",
+            "process.end"
+          ],
+          "post_filter": {
+            "terms": {
+              "event.dataset": [
+                "volatility.pslist"
+              ]
+            }
+          }
+        }
+      },
+      "format": {
+        "property": "hits.hits"
+      },
+      "transform": [
+        {
+          "type": "filter",
+          "expr": "isValid(datum._source['case.id']) && isValid(datum._source['host.id'])"
+        }
+      ]
+    },
+    {
+      "name": "psscan",
+      "url": {
+        "%context%": true,
+        "%timefield%": "@timestamp",
+        "index": "memory-dfir-process",
+        "body": {
+          "size": 10000,
+          "track_total_hits": true,
+          "_source": [
+            "case.id",
+            "host.id",
+            "event.dataset",
+            "process.pid",
+            "process.parent.pid",
+            "process.name",
+            "process.start",
+            "process.end"
+          ],
+          "post_filter": {
+            "terms": {
+              "event.dataset": [
+                "volatility.psscan"
+              ]
+            }
+          }
+        }
+      },
+      "format": {
+        "property": "hits.hits"
+      },
+      "transform": [
+        {
+          "type": "filter",
+          "expr": "isValid(datum._source['case.id']) && isValid(datum._source['host.id'])"
+        }
+      ]
+    },
+    {
+      "name": "psxview",
+      "url": {
+        "%context%": true,
+        "%timefield%": "@timestamp",
+        "index": "memory-dfir-process",
+        "body": {
+          "size": 10000,
+          "track_total_hits": true,
+          "_source": [
+            "case.id",
+            "host.id",
+            "event.dataset",
+            "process.pid",
+            "process.parent.pid",
+            "process.name",
+            "process.start",
+            "process.end"
+          ],
+          "post_filter": {
+            "terms": {
+              "event.dataset": [
                 "volatility.psxview"
               ]
             }
@@ -303,7 +418,18 @@
         {
           "type": "filter",
           "expr": "isValid(datum._source['case.id']) && isValid(datum._source['host.id'])"
-        },
+        }
+      ]
+    },
+    {
+      "name": "sightings",
+      "source": [
+        "pstree",
+        "pslist",
+        "psscan",
+        "psxview"
+      ],
+      "transform": [
         {
           "type": "formula",
           "as": "key",
@@ -674,6 +800,10 @@
       "name": "rows",
       "source": "checked",
       "transform": [
+        {
+          "type": "filter",
+          "expr": "!inventoryLimit"
+        },
         {
           "type": "formula",
           "as": "lineage",
@@ -1264,7 +1394,7 @@
             "value": "#758399"
           },
           "text": {
-            "signal": "length(data('rows')) ? length(data('rows')) + ' processes   Page ' + (page+1) + '  /  ' + ceil(length(data('rows'))/10) + (length(data('sightings')) >= 10000 ? '   Limit reached: narrow filters' : '') : 'No processes. Check case and time range.'"
+            "signal": "inventoryLimit ? 'Process limit reached. Narrow filters or use CLI.' : length(data('rows')) ? length(data('rows')) + ' processes   Page ' + (page+1) + '  /  ' + ceil(length(data('rows'))/10) + (length(data('sightings')) >= 10000 ? '   Limit reached: narrow filters' : '') : 'No processes. Check case and time range.'"
           }
         }
       }
@@ -1296,7 +1426,7 @@
             "signal": "max(1,width - min(12,datum.depth)*18)"
           },
           "text": {
-            "signal": "(datum.depth ? '\\u2514\\u2500 ' : '') + (datum.state == 'linked' || datum.state == 'root' ? '' : '[' + datum.state + '] ') + (datum.instances > 1 ? '[PID reused] ' : '') + datum.key.pid + '  ' + datum.key.image + '  | Network ' + datum.networkLabel + '  | User? ' + datum.userLabel + '  | Enabled ' + datum.enabledLabel + '  | ' + datum.key.host + ' / ' + datum.key.case_id"
+            "signal": "(datum.depth ? '\\u2514\\u2500 ' : '') + (datum.state == 'linked' || datum.state == 'root' ? '' : '[' + datum.state + '] ') + (datum.instances > 1 ? '[PID reused] ' + datum.start + ' ' : '') + datum.key.pid + '  ' + datum.key.image + '  | Network ' + datum.networkLabel + '  | User? ' + datum.userLabel + '  | Enabled ' + datum.enabledLabel + '  | ' + datum.key.host + ' / ' + datum.key.case_id"
           },
           "tooltip": {
             "signal": "{Process:datum.key.image, PID:datum.key.pid, Case:datum.key.case_id, Host:datum.key.host, PossibleUser:datum.userLabel, EnabledPrivileges:datum.enabledLabel, NetworkRows:datum.networkLabel, Start:datum.start, ParentStatus:datum.state, PPID:datum._source['process.parent.pid']}"
