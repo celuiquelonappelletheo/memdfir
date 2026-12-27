@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.10", "3.12", "3.13"]
+        python: ["3.10", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -39,6 +39,13 @@ jobs:
       - run: docker run --rm --network none memdfir:dev detect --input-dir examples/demo --detector network_suspicious
       - name: Verify the installed Volatility catalog in Docker
         run: docker run --rm -i --network none --entrypoint python memdfir:dev - -v < tests/test_catalog.py
+      - name: Run offline tests with the Alpine interpreter
+        run: |
+          mkdir -p logs output
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD:/src:ro" --workdir /src --tmpfs /src/logs:uid=10001,gid=10001 \
+            --tmpfs /src/output:uid=10001,gid=10001 --entrypoint python memdfir:dev \
+            -m unittest discover -s tests -v
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
         with:
           platforms: arm64
@@ -52,7 +59,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/db"
           docker buildx build --platform linux/arm64 --load --provenance=false -t memdfir:arm64 .
           docker run --rm --platform linux/arm64 --network none memdfir:arm64 detect --input-dir examples/demo --detector network_suspicious
+          failed=0
           for ref in memdfir:dev memdfir:arm64; do
+            echo "Scanning $ref"
             docker save "$ref" -o "$RUNNER_TEMP/scan/image.tar"
-            docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/db:/root/.cache/trivy" "$TRIVY" image --input /scan/image.tar --no-progress --scanners vuln --exit-code 1
+            docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/db:/root/.cache/trivy" "$TRIVY" image --input /scan/image.tar --no-progress --scanners vuln --format json --list-all-pkgs > "$RUNNER_TEMP/scan.json"
+            python3 .github/check_image.py "$RUNNER_TEMP/scan.json" || failed=1
           done
+          exit "$failed"

@@ -22,3 +22,18 @@ Keep secrets outside version control and build contexts. Use synthetic data for 
 ## Reporting a vulnerability
 
 Use GitHub's private vulnerability reporting option if available, or arrange a private channel with the maintainer. Include the version, platform, impact and a minimal synthetic example. Never post real case files, tokens, internal URLs or unredacted logs in an issue.
+
+## Container risk acceptance
+
+The maintainer accepts the following residual risk to keep the official Alpine base packages unchanged. The image has known vulnerabilities. The exception applies only to Alpine 3.25.1 packages `busybox`, `busybox-binsh` and `ssl_client` at `1.38.0-r9`.
+
+| Advisory | Severity | Fixed package version reported by Trivy |
+| --- | --- | --- |
+| CVE-2026-124747 | High | 1.38.0-r12 |
+| CVE-2026-38753 | Medium | 1.38.0-r10 |
+| CVE-2026-38755 | Medium | 1.38.0-r13 |
+| CVE-2025-60876 | Low | 1.38.0-r11 |
+
+[The image check](.github/check_image.py) prints each accepted or blocked package finding. New vulnerabilities, changed severity or version, findings outside this scope and missing core inventory entries block publication. Review this list before each release and remove it when the official image incorporates the fixes. Rebuild with fresh layers and rerun both architecture checks.
+
+Keep evidence read-only, run without added privileges, and disable networking during extraction. Use a separate ingestion step with restricted credentials and verified TLS.

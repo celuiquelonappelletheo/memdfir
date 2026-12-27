@@ -62,7 +62,8 @@ jobs:
             docker save "$ref" -o "$RUNNER_TEMP/scan/image.tar"
             scan=(docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/db:/root/.cache/trivy" "$TRIVY" image --input /scan/image.tar --no-progress)
             "${scan[@]}" --format cyclonedx > "$RUNNER_TEMP/sbom-$arch.cdx.json"
-            "${scan[@]}" --scanners vuln --exit-code 1
+            "${scan[@]}" --scanners vuln --format json --list-all-pkgs > "$RUNNER_TEMP/scan-$arch.json"
+            python3 .github/check_image.py "$RUNNER_TEMP/scan-$arch.json"
           done
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:

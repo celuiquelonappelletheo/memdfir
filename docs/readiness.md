@@ -10,7 +10,7 @@
 2. Use a disposable workspace and a read-only capture. Disconnect the container from the network and supply a populated symbol cache. Pass `--vol-offline --no-connectors`. Verify plugin counts and check the extraction report for failures. Repeat with missing symbols and malformed inputs in a separate workspace.
 3. For an existing image run, preview each source with `memdfir elk ingest --from-run --case-id CASE-042 --dry-run`. Use a disposable Elastic deployment for live replay tests. Check counts after a repeated import. Restore connectivity after an outage and retry from the completed run.
 4. In Kibana, scope to one case, host and capture time. Compare process identities, missing parents and reused PIDs with the CLI. Click a process and check the raw network and token panels. Test **Next block** with more than 1,000 instances. Use synthetic data for screenshots and examples.
-5. Check published image digests, signatures, SBOMs and unresolved advisories separately for each platform. Any Trivy vulnerability finding blocks the private container workflow, including unfixed findings and unknown severities. A clean scan only covers recognized components and advisories in the database at scan time.
+5. Check published image digests, signatures, SBOMs and unresolved advisories separately for each platform. The [image policy](../SECURITY.md#container-risk-acceptance) blocks every finding outside the documented BusyBox exception, including unknown severities and unfixed findings. A clean scan only covers recognized components and advisories in the database at scan time.
 
 ## Evidence from the stabilization pass
 
