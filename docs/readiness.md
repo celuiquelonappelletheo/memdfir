@@ -2,7 +2,7 @@
 
 # Private stabilization and publication gates
 
-0.3.1 is a development version. Keep the 0.3.0 tag, release and registry image intact. No public publication is scheduled.
+0.3.1rc1 is a private release candidate. Keep the 0.3.0 tag, release and registry image intact. No public publication is scheduled.
 
 ## Reproduce the checks
 
@@ -22,6 +22,12 @@
 | Large inventory regression | 10,001 instances, 100,001 handles, parent link across blocks | Synthetic unit test |
 
 These measurements do not establish coverage across Windows versions or memory formats. Record independent results for Windows 10, Windows 11 and Windows Server before claiming that matrix. The JSON reader loads a complete plugin export into memory.
+
+## Redistribution review
+
+Keep the candidate private. The bundled license texts match the [pinned upstream revisions](../THIRD_PARTY.md) after whitespace normalization. Both notices must remain in the wheel and source distribution.
+
+The Volatility Software License covers the CLI wrapper and requires public availability of covered additions when shared with others. GPLv3 sections 5, 10 and 12 also matter if the package incorporates protected VolMemLyzer material in a combined work. The matching port and tool lists and related scoring rules need a rights determination before redistribution. Attribution alone does not establish permission to apply a single license. Do not distribute the combined package until the scope and compatibility questions in [LICENSE.md](../LICENSE.md) are resolved.
 
 ## Repository controls
 

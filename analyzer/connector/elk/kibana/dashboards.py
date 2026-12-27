@@ -135,6 +135,7 @@ DETECTOR_BAR_SPEC = {
 MITRE_BAR_SPEC = {
     "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
     "autosize": {"type": "fit", "contains": "padding"},
+    "height": "container",
     "data": _agg_data(
         ALERTS_INDEX,
         {"by_t": {"terms": {"field": "threat.technique.id", "size": 25}}},
@@ -155,6 +156,7 @@ MITRE_BAR_SPEC = {
 CATEGORY_STACKED_SPEC = {
     "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
     "autosize": {"type": "fit", "contains": "padding"},
+    "height": "container",
     "data": {
         "url": {
             "%context%": True, "%timefield%": "@timestamp",

@@ -50,7 +50,12 @@ def resolve_bool(
     if cli_value is not None:
         return cli_value
     if key in env_dict:
-        return env_dict[key].strip().lower() in ("1", "true", "yes", "on")
+        value = env_dict[key].strip().lower()
+        if value in ("1", "true", "yes", "on"):
+            return True
+        if value in ("0", "false", "no", "off"):
+            return False
+        raise ValueError(f"{key} must be a boolean (true or false)")
     return default
 
 

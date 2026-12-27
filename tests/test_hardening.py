@@ -7,6 +7,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from analyzer.connector.base import ConnectorError
+from analyzer.connector.elk.connector import ELKConnector
 from analyzer.connector.elk.elastic import ElasticConnector
 from analyzer.connector.elk.kibana.base import KibanaError
 from analyzer.connector.elk.kibana.client import KibanaClient
@@ -17,6 +18,29 @@ from analyzer.terminal import clean
 
 
 class HardeningTests(unittest.TestCase):
+    def test_tls_verification_is_independent_and_defaults_to_enabled(self):
+        for config, es, kb in [
+            ({}, True, True),
+            ({"ELASTIC_VERIFY_CERTS": "false"}, False, True),
+            ({"KIBANA_VERIFY_CERTS": "off"}, True, False),
+            ({"ELASTIC_VERIFY_CERTS": "0", "KIBANA_VERIFY_CERTS": "no"}, False, False),
+        ]:
+            with self.subTest(config=config), patch("analyzer.connector.elk.connector.ElasticConnector") as elastic, \
+                    patch("analyzer.connector.elk.kibana.KibanaClient") as kibana:
+                c = ELKConnector.from_env(dict(config, ELASTIC_URL="https://es.test", KIBANA_URL="https://kb.test"))
+                c._kbn()
+                self.assertIs(elastic.call_args.kwargs["verify_certs"], es)
+                self.assertIs(kibana.call_args.kwargs["verify_certs"], kb)
+                c.close()
+
+    def test_invalid_tls_flags_fail_before_client_creation(self):
+        for key in ("ELASTIC_VERIFY_CERTS", "KIBANA_VERIFY_CERTS"):
+            for value in ("", "ture", "unknown"):
+                with self.subTest(key=key, value=value), patch("analyzer.connector.elk.connector.ElasticConnector") as client:
+                    with self.assertRaisesRegex(ValueError, key):
+                        ELKConnector.from_env({"ELASTIC_URL": "https://es.test", key: value})
+                    client.assert_not_called()
+
     def test_kibana_rejects_unsafe_urls(self):
         for url in ("file:///tmp/test", "https://name@example.test", "https://host/?key=value",
                     "https://example.test\n", "https:///no-host"):

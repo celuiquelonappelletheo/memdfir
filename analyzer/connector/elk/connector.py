@@ -142,6 +142,8 @@ class ELKConnector(Connector):
         ca_cert  = resolve(overrides.get("ca_cert"),  env_dict, "ELASTIC_CA_CERT")
         verify   = resolve_bool(overrides.get("verify"), env_dict,
                                 "ELASTIC_VERIFY_CERTS", default=True)
+        kibana_verify = resolve_bool(overrides.get("kibana_verify"), env_dict,
+                                     "KIBANA_VERIFY_CERTS", default=True)
         timeout  = resolve_int(overrides.get("timeout"), env_dict,
                                "ELASTIC_TIMEOUT", default=30)
         bulk_size = resolve_int(overrides.get("bulk_size"), env_dict,
@@ -161,8 +163,7 @@ class ELKConnector(Connector):
             "password": resolve(overrides.get("kibana_password"), env_dict, "KIBANA_PASSWORD"),
             "api_key":  resolve(overrides.get("kibana_api_key"),  env_dict, "KIBANA_API_KEY"),
             "ca_cert":  resolve(overrides.get("kibana_ca_cert"),  env_dict, "KIBANA_CA_CERT"),
-            "verify":   resolve_bool(overrides.get("kibana_verify"), env_dict,
-                                     "KIBANA_VERIFY_CERTS", default=True),
+            "verify":   kibana_verify,
             "timeout":  resolve_int(overrides.get("kibana_timeout"), env_dict,
                                     "KIBANA_TIMEOUT", default=30),
         }

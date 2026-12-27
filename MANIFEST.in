@@ -1,0 +1,4 @@
+include .github/check_image.py
+include examples/demo/image.vmem_netscan.json examples/plugins.json
+include SECURITY.md CHANGELOG.md CONTRIBUTING.md
+recursive-include docs *.md *.example

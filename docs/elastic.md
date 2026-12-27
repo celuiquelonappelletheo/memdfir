@@ -8,7 +8,7 @@ Start with the [installed CLI](first-case.md#4-install-the-cli-for-repeated-use)
 
 Copy [the configuration example](../.env.example) to `.env` in the working directory. Use `cp .env.example .env` in Bash or `Copy-Item .env.example .env` in PowerShell if no configuration exists yet.
 
-Enter the service URLs and encoded API keys without an authorization scheme. Keep TLS certificate verification enabled. Set the CA certificate paths if your services use a private CA. Never commit `.env`.
+Enter the service URLs and encoded API keys without an authorization scheme. Both services verify HTTPS certificates by default. Keep verification enabled in production. For isolated local testing, setting `ELASTIC_VERIFY_CERTS=false` or `KIBANA_VERIFY_CERTS=false` disables verification for that service only. Blank or unrecognized boolean values stop configuration. Omit the keys to use the secure defaults. Set the CA certificate paths if your services use a private CA. Never commit `.env`.
 
 The CLI checks `analyzer/.env` before `.env`. CLI flags take precedence. Shell environment variables are not loaded by the configuration reader.
 

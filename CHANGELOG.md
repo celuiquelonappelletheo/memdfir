@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.3.1 (unreleased)
+## 0.3.1rc1 (private candidate)
+
+- Fit categorical dashboard bars to the available width and include the offline demo and image policy in source archives.
+- Reject ambiguous TLS verification settings while retaining explicit local overrides.
+- Use the official Alpine 3.25 base and run the test suite under Python 3.14.
+- Scan both container architectures and report the [accepted BusyBox findings](SECURITY.md#container-risk-acceptance).
 
 - Reject Kibana redirects and invalid service URLs. Avoid copying rejected evidence or server response bodies into ingestion summaries.
 - Prevent connector report collisions and reject redirected report directories.
