@@ -105,7 +105,7 @@ Build locally today. The [disabled GHCR template](ghcr.yml.example) is outside t
 
 ## Extraction progress
 
-The image extra and Docker image include Rich. A terminal with at least 60 columns and 17 lines shows a live panel during extraction. The first plugin runs alone to initialize symbols. The next plugins run with the selected concurrency. The panel refreshes four times per second.
+The base CLI and Docker image include Rich. A terminal with at least 60 columns and 17 lines shows a live panel during extraction. The first plugin runs alone to initialize symbols. The next plugins run with the selected concurrency. The panel refreshes four times per second.
 
 The progress bar counts finished plugin attempts. Each successful plugin contributes its top-level JSON row count. The panel keeps three recent results and all active workers. Warnings count failed optional plugins. Their diagnostic paths appear below the panel. A required plugin failure aborts the run. Review `extraction.json` after a successful run for the full selection and any optional failures.
 

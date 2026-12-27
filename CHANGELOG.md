@@ -2,6 +2,8 @@
 
 ## 0.3.0 (unreleased)
 
+- Follow a PID across saved exports and findings, reverse-search DLLs, files and IP addresses, and generate a scoped Kibana query. Cache PID summaries in memory and select a PID on the new Kibana dashboard.
+
 - **Migration** - JSON analysis now requires `--connector elk` for ingestion. Image analysis continues to default to local output.
 - Check case paths before replay. Review the [cleanup scope](docs/elastic.md) before deleting shared data. Cleanup stops if the inventory changes.
 - Pin CI actions and check tracked files for evidence and common credential patterns. See [Safe handling](SECURITY.md).

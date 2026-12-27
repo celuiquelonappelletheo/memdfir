@@ -11,6 +11,8 @@ import shutil
 import sys
 import textwrap
 
+from analyzer import pivots
+from analyzer.process_index import ProcessIndex
 from analyzer.core.runs import case_dir, collection_profile
 from analyzer.diagnostics import investigation_issue
 from analyzer.terminal import clean, highlight, reader, render, table
@@ -60,6 +62,7 @@ class Case:
         if not isinstance(meta, dict) or meta.get("case") != case or not isinstance(meta.get("counts"), dict):
             raise ValueError("Invalid or mismatched case manifest")
         self.case, self.host = case, meta["host"]
+        self.process_index = ProcessIndex()
         files = sorted(self.path.glob("*.ndjson"))
         if not files or {f.stem for f in files} != set(meta["counts"]):
             raise ValueError("Finding files differ from manifest")
@@ -118,11 +121,17 @@ class Case:
         def selected(value):
             return pid is None or str(value) == str(pid)
 
+        if cmd == "tree":
+            yield from pivots.tree(self, pid)
+            return
+        if cmd in pivots.PIVOTS or cmd in pivots.REVERSE:
+            yield from pivots.evidence(self, args)
+            return
         if cmd == "plugin":
             if args.name not in self.files:
                 raise ValueError("No export for this plugin. Use plugins to list available names.")
             for record in self.records(args.name):
-                if selected(record.get("PID")):
+                if selected(pivots.pid_of(record)):
                     yield {k: v for k, v in record.items() if k != "__children"}
             return
         if cmd == "detector" and args.name not in self.counts:
@@ -155,17 +164,11 @@ class Case:
                 if selected(a["evidence"].get("pid")):
                     yield {"source": "findings", "record": a}
             return
-        required = {"processes": ("pslist",), "tree": ("pstree",),
+        required = {"processes": ("pslist",),
                     "network": ("netscan", "netstat"), "timeline": ("pslist", "netscan", "netstat")}
         if not any(n in self.files for n in required[cmd]):
             raise ValueError("Missing exports: " + " or ".join(required[cmd]))
-        if cmd == "tree":
-            def walk(nodes, level):
-                for node in nodes:
-                    yield {"depth": level, **{k: v for k, v in node.items() if k != "__children"}}
-                    yield from walk(node.get("__children") or [], level + 1)
-            yield from walk(read_json(self.files["pstree"]), 0)
-        elif cmd == "processes":
+        if cmd == "processes":
             flagged = {str(a["evidence"].get("pid")) for a in self.alerts}
             for row in self.records("pslist"):
                 if not args.suspicious or str(row.get("PID")) in flagged:
@@ -199,6 +202,8 @@ ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionErr
 
 def views(parser):
     commands = parser.add_subparsers(dest="view", metavar="VIEW")
+    kql = commands.add_parser("kibana", help="Print a scoped Discover query without connecting.")
+    kql.add_argument("--pid", type=int)
     for name, description in {
         "overview": "Summarize this run.",
         "detectors": "List completed detectors and their finding counts.",
@@ -210,7 +215,11 @@ def views(parser):
         "plugin": "Read a Volatility export, including records without alerts.",
         "findings": "Review alerts in descending score order.",
         "processes": "List active processes from pslist.",
-        "process": "Inspect records and alerts sharing a PID.",
+        "process": "Open a PID overview, or use --pid for detailed records.",
+        **{key: "Inspect PID records from " + ", ".join(names) + "."
+           for key, names in pivots.PIVOTS.items()},
+        **{key: "Find matching processes in " + ", ".join(names) + "."
+           for key, names in pivots.REVERSE.items()},
         "tree": "Browse the Volatility process tree.",
         "network": "Show sockets from netscan and netstat.",
         "timeline": "Order process and socket timestamps in UTC.",
@@ -219,8 +228,14 @@ def views(parser):
         p = commands.add_parser(name, help=help_text, description=help_text)
         if name in ("detector", "plugin"):
             p.add_argument("name", help=f"Name listed by {name}s")
-        if name in ("findings", "detector", "plugin", "process", "network", "timeline"):
-            p.add_argument("--pid", type=int, required=name == "process", help="Match a process ID")
+        if name == "process":
+            choice = p.add_mutually_exclusive_group(required=True)
+            choice.add_argument("target", nargs="?", type=int, help="PID to explore")
+            choice.add_argument("--pid", type=int, help="Detailed PID records")
+        if name in pivots.REVERSE:
+            p.add_argument("term", help="Exact name, Windows path or IP address")
+        if name in pivots.SCOPED:
+            p.add_argument("--pid", type=int, help="Match a process ID")
         if name in ("findings", "detector"):
             p.add_argument("--severity", type=str.lower, help="Exact risk level, e.g. high")
         if name == "processes":
@@ -255,6 +270,15 @@ def register(sub):
 def display(case, args, *, interactive=False):
     if args.view in (None, "overview"):
         case.overview()
+        return
+    if args.view == "kibana":
+        return pivots.kibana(case, args.pid)
+    if args.view == "process" and args.target is not None:
+        if args.export or args.offset or args.limit != 25:
+            raise ValueError("Use process --pid for paging and exports")
+        args.process_name = pivots.overview(case, args.target)
+        if interactive:
+            print("  back  |  home  |  help  |  exit")
         return
     if args.view == "detectors":
         table(["DETECTOR", "FINDINGS"], sorted(case.counts.items()))
@@ -291,7 +315,7 @@ def display(case, args, *, interactive=False):
                 raise
         print(clean(f"Exported {n} records to {target}"))
         return
-    if args.view == "process":
+    if args.view == "process" or (args.view in pivots.SCOPED and getattr(args, "pid", None) is not None):
         print("PID matches may include reused PIDs. Check timestamps and names.")
     width = max(50, shutil.get_terminal_size((110, 24)).columns - 2)
     page = list(islice(rows, args.offset, min(sys.maxsize, args.offset + args.limit + 1)))
@@ -299,7 +323,12 @@ def display(case, args, *, interactive=False):
         print("No matching records on this page.")
         return
     if args.view != "search":
-        render(args.view, page[:args.limit])
+        if args.view == "tree" and "pstree" not in case.files:
+            print("Inferred from PID/PPID. Parentage may be ambiguous.")
+        if args.view in pivots.PIVOTS or args.view in pivots.REVERSE:
+            pivots.render(args.view, page[:args.limit])
+        else:
+            render(args.view, page[:args.limit])
     else:
         for row in page[:args.limit]:
             snippet(row, args.term, width)
@@ -366,13 +395,29 @@ class Navigation:
 
     def prompt(self):
         view = self.current.view
+        if getattr(self.current, "process_name", None):
+            return clean(f"memdfir [{self.current.context}: {self.current.process_name}] > ")
         if hasattr(self.current, "name"):
             view += " " + self.current.name
         if getattr(self.current, "pid", None) is not None:
             view += f" pid={self.current.pid}"
+        context = getattr(self.current, "context", None)
+        if context is not None and getattr(self.current, "pid", None) is None:
+            view += f" pid={context}"
         return clean(f"memdfir [{self.case.case} / {view}] > ")
 
     def open(self, args):
+        context = getattr(self.current, "context", None)
+        if args.view == "process":
+            args.context = args.target
+        elif args.view in pivots.SCOPED or args.view == "kibana":
+            if args.pid is None:
+                args.pid = context
+            args.context = args.pid if context is not None else None
+            if args.context == context and context is not None:
+                args.process_name = getattr(self.current, "process_name", None)
+        else:
+            args.context = None
         if getattr(args, "export", None):
             display(self.case, args)
             return
@@ -390,7 +435,7 @@ class Navigation:
             more = display(self.case, previous, interactive=True)
             self.current, self.more = self.history.pop(), more
             return
-        if not hasattr(self.current, "offset"):
+        if not hasattr(self.current, "offset") or getattr(self.current, "target", None) is not None:
             print("This view has no pages.")
             return
         forward = command == "next"
@@ -440,6 +485,8 @@ def execute(args):
                     command = parser.parse_args(words)
                     if command.view == "help":
                         parser.print_help()
+                    elif command.view == "home":
+                        nav.open(argparse.Namespace(view="overview"))
                     elif command.view in ("exit", "quit"):
                         break
                     elif command.view in ("next", "prev", "back"):

@@ -1,6 +1,6 @@
 """Auto-deploy Kibana dashboards via the Saved Objects API.
 
-Investigation dashboard with seven panels.
+Investigation and process pivot dashboards.
 
   KPI row (h=8) :
     - Critical alerts count (red big number)
@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from analyzer.connector.elk.kibana.client import KibanaClient
+from analyzer.connector.elk.kibana.process_picker import picker_spec
 
 
 ASSETS_DIR     = Path(__file__).parent / "assets"
@@ -564,6 +565,30 @@ def build_investigation_bundle() -> list[dict]:
         "top alerts cross-category + per-category drilldowns, process tree.",
         panels=panels,
     ))
+    # All panels share one data view so a single KQL filter scopes the evidence.
+    picker_id = "md-viz-process-picker"
+    objs.append(_vega_viz(picker_id, "Select a process", picker_spec(),
+                          "Filter all panels by case, host and PID. Remove the filter to switch."))
+    panels = [{"type": "visualization", "ref_id": picker_id, "x": 0, "y": 0, "w": 48, "h": 16,
+               "title": "Select a PID | Remove the process filter to switch"}]
+    for key, title, query, fields in [
+        ("findings", "Detector findings", "memory_dfir.detector: *",
+         ["memory_dfir.detector", "memory_dfir.score", "memory_dfir.indicator"]),
+        ("process", "Process and parent", "process.pid: * and not memory_dfir.detector: *",
+         ["process.name", "process.parent.pid", "process.executable"]),
+        ("plugins", "Volatility evidence", "raw.PID: * or raw.Pid: *",
+         ["raw.PID", "raw.Pid", "raw.Process", "raw.Name", "raw.Path", "raw.MappedPath",
+          "raw.ForeignAddr", "raw.ForeignPort"]),
+    ]:
+        search_id = "md-search-pivot-" + key
+        objs.append(_saved_search(search_id, "PID pivot - " + title, "memory-dfir-all",
+                                  ["case.id", "host.id", "event.dataset", "process.pid", *fields],
+                                  [["@timestamp", "desc"]], kql_query=query))
+        panels.append({"type": "search", "ref_id": search_id, "x": 0, "y": len(panels) * 16,
+                       "w": 48, "h": 16, "title": title})
+    objs.append(_dashboard("md-dashboard-process-pivot", "Memory DFIR - Process pivot",
+                           "Select a process or paste KQL from memdfir. Verify the time range.",
+                           panels=panels))
     return objs
 
 

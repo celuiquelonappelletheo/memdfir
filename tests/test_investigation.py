@@ -252,3 +252,130 @@ class InvestigationTests(unittest.TestCase):
             self.assertIn("--help", suggestions(parser, case, topic + " --h"))
             for example in examples:
                 parser.parse_args(shlex.split(example))
+
+    def test_selected_process_navigation(self):
+        self.put("exports/image.vmem_dlllist.json", [
+            {"PID": 7, "Process": "alpha", "Name": "first.dll", "Base": 4096},
+            {"PID": 8, "Process": "beta", "Name": "second.dll"}])
+        screen = self.session(["process 7", "dlls", "process 8", "back", "findings",
+                               "home", "findings"])
+        self.assertIn("beta (8)", screen)
+        self.assertIn("alpha (7)", screen)
+        self.assertEqual(screen.count("first.dll"), 2)
+        self.assertEqual(screen.count("0x1000"), 2)
+        self.assertNotIn("second.dll", screen)
+        self.assertEqual(screen.count("bad socket"), 3)
+
+    def test_tree_focus_and_fallback(self):
+        self.put("exports/image.vmem_pslist.json", [
+            {"PID": 7, "ImageFileName": "root"},
+            {"PID": 8, "PPID": 7, "ImageFileName": "child"},
+            {"PID": 9, "PPID": 7, "ImageFileName": "sibling"},
+            {"PID": 10, "PPID": 8, "ImageFileName": "descendant"}])
+        (self.run / "exports/image.vmem_pstree.json").unlink()
+        screen = self.view("tree", "--pid", "8")
+        for text in ("root", "child", "< selected", "descendant", "Inferred"):
+            self.assertIn(text, screen)
+        self.assertNotIn("sibling", screen)
+
+    def test_reverse_pivots_and_context(self):
+        self.put("exports/image.vmem_ldrmodules.json", [
+            {"Pid": 8, "MappedPath": r"C:\Lib\ONE.DLL", "Process": "beta"},
+            {"Pid": 7, "MappedPath": r"C:\Lib\someone.dll", "Process": "alpha"}])
+        self.assertIn("ONE.DLL", self.view("dlls", "--pid", "8"))
+        self.assertIn("ONE.DLL", self.view("plugin", "ldrmodules", "--pid", "8"))
+        self.assertNotIn("someone.dll", self.view("dll", "one.dll"))
+        self.assertIn("beta", self.view("file", r"c:\lib\one.dll"))
+        self.assertNotIn("beta", self.view("file", r"c:\other\one.dll"))
+        self.put("exports/image.vmem_netstat.json", [
+            {"PID": 8, "ForeignAddr": "2001:db8::1", "Owner": "beta"}])
+        self.assertIn("beta", self.view("ip", "2001:db8:0::1"))
+        self.view("ip", "bad", status=1)
+        screen = self.session(["process 7", "dll one.dll", "back", "dlls"])
+        self.assertIn("someone.dll", screen)
+
+    def test_pid_scope_boundaries(self):
+        screen = self.session(["process 8", "findings", "home", "findings"])
+        self.assertEqual(screen.count("bad socket"), 1)
+        self.view("process", "99999", status=1)
+        self.view("handles", "--pid", "8", status=1)
+        dst = self.out / "mods.ndjson"
+        self.put("exports/image.vmem_ldrmodules.json", [{"Pid": 8, "MappedPath": "one.dll"}])
+        self.view("dlls", "--pid", "8", "--export", str(dst))
+        self.assertEqual(json.loads(dst.read_text())["source"], "ldrmodules")
+
+    def test_kibana_pivot(self):
+        from analyzer.connector.elk.kibana.dashboards import DEFAULT_BUNDLE, build_investigation_bundle
+        screen = self.session(["process 7", "kibana"])
+        for text in ('case.id: "A"', 'host.id: "H"', 'process.pid: 7', 'raw.Pid: "7"', 'raw.PID: "7"'):
+            self.assertIn(text, screen)
+        objects = [json.loads(line) for line in DEFAULT_BUNDLE.read_text("utf-8").splitlines()]
+        by_id = {obj["id"]: obj for obj in objects}
+        for obj in build_investigation_bundle()[-5:]:
+            self.assertEqual(by_id[obj["id"]], obj)
+        refs = by_id["md-dashboard-process-pivot"]["references"]
+        self.assertEqual(len(refs), 4)
+        self.assertEqual(refs[0]["id"], "md-viz-process-picker")
+        for ref in refs[1:]:
+            self.assertEqual(by_id[ref["id"]]["references"][0]["id"], "memory-dfir-all")
+
+    def test_process_panels_at_all_widths(self):
+        for width in (38, 80, 120):
+            with self.subTest(width=width), patch.dict("os.environ", {"COLUMNS": str(width)}):
+                screen = self.view("process", "7")
+                for title in ("PROCESS", "PROCESS TREE", "FINDINGS", "ARTIFACTS",
+                              "SELECTED", "bad socket", "network", "dlls"):
+                    self.assertIn(title, screen)
+                self.assertNotIn("\x1b", screen)
+                self.assertTrue(all(len(line) <= width for line in screen.splitlines()))
+
+    def test_process_prompt_and_untrusted_text(self):
+        self.put("exports/image.vmem_pstree.json", [
+            {"PID": 7, "ImageFileName": "alpha", "Path": "[bold]file\x1b[0m"}])
+        prompts = []
+        commands = iter(["process 7", "network", "back", "home", "exit"])
+
+        def answer(prompt):
+            prompts.append(prompt)
+            return next(commands)
+
+        with patch("analyzer.investigation.reader", return_value=answer):
+            screen = self.view()
+        self.assertIn("[bold]file", screen)
+        self.assertNotIn("\x1b", screen)
+        self.assertEqual(prompts[1:4], ["memdfir [7: alpha] > "] * 3)
+        self.assertNotIn("alpha", prompts[-1])
+
+    def test_summary_is_cached_per_export_and_refreshes(self):
+        from analyzer.investigation import Case
+        case = Case(self.out, "A")
+        index = case.process_index
+        self.assertEqual(index.db.execute("PRAGMA database_list").fetchone()[2], "")
+        with patch.object(case, "records", wraps=case.records) as read:
+            self.assertEqual(index.summary(case, "netscan", 7), (1, "alpha"))
+            self.assertIsNone(index.summary(case, "netscan", 8))
+            self.assertEqual(read.call_count, 1)
+            self.put("exports/image.vmem_netscan.json", [
+                {"PID": 8, "Owner": "beta"}, {"Pid": 8, "Owner": "beta"}])
+            self.assertEqual(index.summary(case, "netscan", 8), (2, "beta"))
+            self.assertIsNone(index.summary(case, "netscan", 7))
+            self.assertEqual(read.call_count, 2)
+            case.files["netscan"].unlink()
+            with self.assertRaises(ValueError):
+                index.summary(case, "netscan", 8)
+
+    def test_process_picker_scope(self):
+        from analyzer.connector.elk.kibana.process_picker import picker_spec
+        spec = picker_spec()
+        url = spec["data"][0]["url"]
+        self.assertTrue(url["%context%"])
+        self.assertEqual(url["%timefield%"], "@timestamp")
+        sources = url["body"]["aggs"]["processes"]["composite"]["sources"]
+        self.assertEqual([next(iter(s.values()))["terms"]["field"] for s in sources],
+                         ["case.id", "host.id", "process.pid", "process.name"])
+        signals = {signal["name"]: signal for signal in spec["signals"]}
+        self.assertEqual(signals["selected"]["on"][0]["events"], "@processRow:click")
+        expression = signals["applySelection"]["on"][0]["update"]
+        for field in ("case.id", "host.id", "raw.PID", "raw.Pid", "process.pid",
+                      "minimum_should_match: 1", "kibanaAddFilter"):
+            self.assertIn(field, expression)

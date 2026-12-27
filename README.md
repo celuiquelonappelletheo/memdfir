@@ -110,6 +110,19 @@ memdfir cases show CASE-042
 memdfir investigate --case CASE-042
 ```
 
+For an image run, start with `processes`. Pick a PID and [follow its evidence](docs/investigate.md#follow-a-process).
+
+```text
+process 4242
+tree
+dlls
+network
+findings
+home
+```
+
+To compare modules across processes, try `dll kernel32.dll`. For team investigations, select a PID on the [Kibana Process pivot dashboard](docs/elastic.md#process-pivot) or type `kibana` in the process view to print the corresponding KQL filter.
+
 At the prompt, use `detectors` and `plugins` to list results, then `detector network_suspicious` or `plugin netscan` to inspect them. Try `findings --severity high`, `processes --suspicious` or `search "powershell"`. Use `next` and `prev` to page through results, then `back` to restore the previous view and its filters. Type `help` for the command list, `plugin --help` for examples or `exit` to leave. [Browse previous runs, filter by PID and export NDJSON](docs/investigate.md). These commands read saved results without rerunning Volatility or connecting to ELK.
 
 ## Team investigation with ELK

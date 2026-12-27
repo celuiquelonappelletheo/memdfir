@@ -68,3 +68,18 @@ Each bulk action uses an explicit document ID. The ID combines a SHA-256 digest 
 - Changing a field, including a timestamp, changes the digest. Use a distinct case ID for independent captures. Replaying a smaller dataset does not delete older rows.
 - Earlier versions used Elasticsearch-generated IDs. Reimporting those records can create duplicates. Validate migrations in an isolated index before switching data views.
 - Writing explicit IDs requires permission to index existing documents. A create-only account cannot perform these retries.
+
+## Process pivot
+
+1. Open **Memory DFIR - Process pivot** in Kibana. Set the time range to include both capture and analysis times.
+2. Narrow the case and host. The selector lists ten rows per page, up to 1,000 distinct case, host, PID and name combinations from the normalized process index. Use a narrower filter if the limit is reached.
+3. Click the PID line to filter all three tables. Expand an evidence row to inspect the original fields. Compare names and timestamps before attributing a record to a process.
+4. Remove the process filter chip before selecting another PID. The dashboard does not distinguish runs that reuse the same case, host and PID.
+
+The selector uses [Kibana's Vega filter function](https://www.elastic.co/docs/explore-analyze/visualize/custom-visualizations-with-vega). It requires normalized process data. For a raw-only run, use KQL instead.
+
+Open an image investigation, select a process with `process 4242`, then type `kibana`. In a script, use `memdfir investigate --case CASE-042 kibana --pid 4242`. The command only prints KQL. Paste it into Discover with the `memory-dfir-all` data view or the **Memory DFIR - Process pivot** dashboard.
+
+The dashboard adds three saved searches for findings, normalized process records and raw plugin evidence. The filter combines case and host with `process.pid`, `raw.PID` and `raw.Pid`. Set the time picker to include capture and analysis times. Multiple runs or reused PIDs can share these fields. Nested rows stored as serialized raw children are not searchable by their own PID.
+
+Preview the updated bundle with `memdfir elk setup-dashboards --dry-run` before importing. The standard setup command can replace objects with matching IDs. Test in an isolated space and back up customizations first. Existing installations can use the generated query in Discover without importing dashboards.

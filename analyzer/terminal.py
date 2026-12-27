@@ -59,6 +59,10 @@ def suggestions(parser, case, line):
         options = sorted(case.files)
     elif words[-1] == "--severity":
         options = sorted({a["risk"].lower() for a in case.alerts})
+    elif words == ["process"] and not prefix.startswith("-"):
+        options = sorted({str(r["PID"]) for r in case.records("pslist") if "PID" in r}
+                         | {str(a["evidence"]["pid"]) for a in case.alerts
+                            if a["evidence"].get("pid") is not None})
     elif words[-1] == "--pid":
         options = sorted({str(a["evidence"]["pid"]) for a in case.alerts
                           if a["evidence"].get("pid") is not None})
@@ -164,7 +168,7 @@ def render(view, rows):
               [(a["risk"], a["score"], a["_meta"]["detector"], a["indicator"]) for a in rows], 0)
     elif view in ("processes", "tree"):
         table(["PROCESS", "PID", "PPID", "CREATED"],
-              [("  " * r.get("depth", 0) + str(r.get("ImageFileName")), r.get("PID"),
+              [("  " * r.get("depth", 0) + str(r.get("ImageFileName")) + ("  < selected" if r.get("selected") else ""), r.get("PID"),
                 r.get("PPID"), r.get("CreateTime")) for r in rows])
     elif view == "network":
         table(["SOURCE", "PID", "OWNER", "PROTO", "LOCAL", "REMOTE", "STATE"],

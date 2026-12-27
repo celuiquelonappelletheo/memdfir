@@ -34,6 +34,82 @@ network --help
 
 Examples use sample names and PIDs. Check `plugins` and `detectors` for the data available in this run. If you type `plugn pslist`, the prompt suggests `plugin` and waits for your next command. Suggestions never execute automatically. Help and spelling suggestions preserve your current page, filters and history.
 
+## Follow a process
+
+Open a case with image exports, run `processes` and substitute a PID from the list. The network-only demo does not include DLLs or a process tree.
+
+```text
+process 4242
+tree
+dlls
+dll kernel32.dll
+back
+network
+findings
+kibana
+home
+```
+
+`process 4242` selects a PID and shows inventory sources, command line, parent, children and the number of findings. The process explorer always shows four panels, including in redirected output. PROCESS lists observed identity details. PROCESS TREE marks the selected PID and previews up to 12 rows. FINDINGS ranks the top three matches by score. ARTIFACTS counts rows across the available exports for each command. A dash means no relevant export is available. Zero means the available exports contain no matching rows. Use `tree` or `findings` for the full results.
+
+The prompt shows the selected PID and name. Check the original names and times before attributing evidence to a process. A PID can be reused. Reported counts are records, not unique events.
+
+| Question | Command | Sources |
+| --- | --- | --- |
+| Who started it and what did it start? | `tree` | Recorded pstree, or inferred links from pslist or psscan when pstree is missing |
+| What did it load or import? | `dlls`, `imports` | dlllist, ldrmodules and iat |
+| What was the execution context? | `cmdline`, `environment`, `sids`, `privileges` | cmdline, envars, getsids and privileges |
+| What resources did it use? | `handles`, `threads`, `memory` | handles, threads, thrdscan, vadinfo and vadwalk |
+| What warrants review? | `injections`, `network`, `findings` | malfind, netscan, netstat and detector results |
+
+An available pivot means the export exists. It may have no records for this PID. Multiple plugins can report the same observation. Malfind matches alone do not prove injection. Environment variables and command lines can expose secrets.
+
+The selection also applies to `plugin`, `detector` and `timeline`. An explicit `--pid` overrides it. Use `process --pid 4242` for the original detailed evidence view. Use `home` to clear the selection. A case-wide view such as `processes` or `search` also leaves the context.
+
+### Example process card
+
+This CLI output uses synthetic process, module and network records. The bundled network-only demo shows fewer fields.
+
+```text
+┌─ PROCESS ─────────────────────────────────────────────────────────────────┐
+│ demo.exe    PID 4242                                                      │
+│ C:\Demo\demo.exe                                                          │
+│ PPID       120     Session   1                                            │
+│ Created    2025-01-03T08:30:00Z                                           │
+│ PID matches may include reused PIDs. Check timestamps and names.          │
+└───────────────────────────────────────────────────────────────────────────┘
+┌─ PROCESS TREE ────────────────────────────────────────────────────────────┐
+│ parent.exe (120)                                                          │
+│ └── demo.exe (4242)  < SELECTED                                           │
+│     └── worker.exe (4300)                                                 │
+└───────────────────────────────────────────────────────────────────────────┘
+┌─ FINDINGS ────────────────────────────────────────────────────────────────┐
+│ HIGH       12   network_suspicious   TCPV4 0.0.0.0:3389 -> 0.0.0.0:0      │
+│ (LISTENING) by demo.exe (PID 4242)                                        │
+└───────────────────────────────────────────────────────────────────────────┘
+┌─ ARTIFACTS ───────────────────────────────────────────────────────────────┐
+│ dlls                  1  imports               -  cmdline               - │
+│ handles               -  threads               -  memory                - │
+│ injections            -  privileges            -  environment           - │
+│ sids                  -  network               1                          │
+│ Rows across available exports. - = unavailable                            │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+### How counts are calculated
+
+Opening the first process reads the relevant exports. Subsequent cards reuse a private in-memory SQLite index of per-plugin PID counts and name hints. It contains no full records and creates no database file. The CLI checks file metadata before reusing a summary and rebuilds changed entries. Detailed views still read the original records. Keep evidence immutable during an investigation and reopen the run if files were replaced. The index is not an integrity check.
+
+### Find other processes
+
+Reverse lookups search the entire run. Pick a PID from the results and use `process PID` to follow it. Use `back` to restore the previous view and its PID.
+
+- `dll kernel32.dll` checks loaded and mapped modules. Use `imports` separately to inspect the import address table.
+- `ip 192.0.2.10` matches either endpoint, including equivalent IPv6 spellings.
+- `file "C:\Program Files\Example\example.dll"` checks file handles, mapped regions and modules. Windows names and paths match exactly, ignoring case. Device paths and drive letters are not translated.
+
+For scripts, use `memdfir investigate --case CASE-042 dlls --pid 4242`. Add `--export modules.ndjson` for all matching records with their source. The [Kibana pivot](elastic.md#process-pivot) prints a query locally.
+
 ## Navigate without repeating filters
 
 The prompt shows the case, current view and selected detector, plugin or PID. For example, on an image run with more than ten processes, try the following sequence. Replace 4242 with a PID from the second page.
@@ -64,7 +140,7 @@ plugins
 plugin netscan --pid 4242
 ```
 
-A detector returns ranked findings and reasons. A plugin returns observations, including records that triggered no alerts. A detector can have zero findings even when its input contains many records. Use the short export name, such as `pslist` or `registry.hivelist`. The plugin PID filter matches the literal PID field. Displayed values longer than 240 characters are abbreviated. Export to preserve the complete values.
+A detector returns ranked findings and reasons. A plugin returns observations, including records that triggered no alerts. A detector can have zero findings even when its input contains many records. Use the short export name, such as `pslist` or `registry.hivelist`. The plugin PID filter reads both `PID` and `Pid` fields. Displayed values longer than 240 characters are abbreviated. Export to preserve the complete values.
 
 For new image runs, `plugins` shows top-level row counts. A dash means no count was recorded. Nested plugin results are expanded into individual records in the plugin view and NDJSON export. Use the original JSON to retain the hierarchy.
 
