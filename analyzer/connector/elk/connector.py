@@ -20,6 +20,8 @@ ingest() supports four sources:
 """
 from __future__ import annotations
 
+from analyzer.diagnostics import backend_issue
+
 import json
 from pathlib import Path
 from typing import Any, Optional
@@ -318,7 +320,7 @@ class ELKConnector(Connector):
             except Exception:
                 out["elastic"]["indices_total"] = 0
         except (ConnectorAuthError, ConnectorConnectionError, ConnectorError) as e:
-            out["elastic"]["error"] = str(e)
+            out["elastic"]["error"] = backend_issue(e)
 
         if self._kibana_cfg.get("url"):
             try:
@@ -332,7 +334,7 @@ class ELKConnector(Connector):
                 out["kibana"]["dataviews_ours"] = len(my_dvs)
                 out["kibana"]["dataviews_names"] = sorted(d.get("name") for d in my_dvs)
             except Exception as e:
-                out["kibana"]["error"] = str(e)
+                out["kibana"]["error"] = backend_issue(e)
         else:
             out["kibana"]["error"] = "KIBANA_URL not configured"
         return out
@@ -357,7 +359,7 @@ class ELKConnector(Connector):
                 raise ValueError("Current run has no image exports. Specify --input-dir for a JSON run.")
             report_path = input_dir.parent / "extraction.json"
             if report_path.exists() and {"raw", "normalized", "entities"}.intersection(sources):
-                report = json.loads(report_path.read_text(encoding="utf-8"))
+                report = read_json(report_path)
                 expected = set(report["plugins"]) - set(report["failed"])
                 candidates = list(input_dir.glob(_INPUT_GLOB))
                 if input_dir.is_symlink() or any(f.is_symlink() or not f.is_file() for f in candidates):
@@ -442,7 +444,7 @@ class ELKConnector(Connector):
                 records = read_json(f)
                 docs = normalizer.parse_records(records, ctx)
             except Exception as e:
-                per_file.append({"file": f.name, "error": f"normalize failed: {e}"})
+                per_file.append({"file": f.name, "error": "Invalid plugin records"})
                 err_total += 1
                 continue
             if not docs:
@@ -463,7 +465,7 @@ class ELKConnector(Connector):
                 per_file.append({"file": f.name, "index": idx, "ok": ok, "err": err,
                                   "errors_summary": res.get("errors_summary", [])})
             except ConnectorError as e:
-                per_file.append({"file": f.name, "error": str(e)})
+                per_file.append({"file": f.name, "error": backend_issue(e)})
                 err_total += len(docs)
         # A filtered export cannot establish whether a parent or another lifetime is missing.
         if not filter_stems and not err_total:
@@ -490,7 +492,7 @@ class ELKConnector(Connector):
                 report.update(ok=result["success"], err=len(result.get("errors", [])),
                               errors_summary=result.get("errors_summary", []))
         except (ConnectorError, ValueError, OSError) as exc:
-            report.update(error=str(exc), err=1)
+            report.update(error=backend_issue(exc), err=1)
         return {"ok": report.get("ok", 0), "err": report.get("err", 0), "files": [report]}
 
     def _ingest_raw(self, input_dir, ctx, filter_stems, dry_run, update=None):
@@ -508,7 +510,7 @@ class ELKConnector(Connector):
             try:
                 records = read_json(f)
             except Exception as e:
-                per_file.append({"file": f.name, "error": f"read failed: {e}"})
+                per_file.append({"file": f.name, "error": "Could not read plugin records"})
                 err_total += 1
                 continue
             if isinstance(records, list):
@@ -538,7 +540,7 @@ class ELKConnector(Connector):
                 per_file.append({"file": f.name, "index": idx, "ok": ok, "err": err,
                                   "errors_summary": res.get("errors_summary", [])})
             except ConnectorError as e:
-                per_file.append({"file": f.name, "error": str(e)})
+                per_file.append({"file": f.name, "error": backend_issue(e)})
                 err_total += len(docs)
         return {"ok": ok_total, "err": err_total, "files": per_file}
 
@@ -572,7 +574,7 @@ class ELKConnector(Connector):
                 per_file.append({"file": fpath.name, "index": idx, "ok": ok, "err": err,
                                   "errors_summary": res.get("errors_summary", [])})
             except ConnectorError as e:
-                per_file.append({"file": fpath.name, "error": str(e)})
+                per_file.append({"file": fpath.name, "error": backend_issue(e)})
                 err_total += len(ecs_docs)
         return {"ok": ok_total, "err": err_total, "files": per_file}
 
@@ -662,20 +664,20 @@ class ELKConnector(Connector):
             try:
                 result["template_deleted"] = self._elastic.delete_template(template)["deleted"]
             except ConnectorError as exc:
-                result["template_error"] = str(exc)
+                result["template_error"] = backend_issue(exc)
 
         for kind, obj_id in objects:
             try:
                 client.delete_saved_object(kind, obj_id)
                 result.setdefault("dashboards_deleted", []).append(obj_id)
             except Exception as exc:
-                result.setdefault("dashboards_errors", []).append((obj_id, str(exc)))
+                result.setdefault("dashboards_errors", []).append((obj_id, backend_issue(exc)))
         for view in views:
             try:
                 client.delete_data_view(view)
                 result.setdefault("dataviews_deleted", []).append(view)
             except Exception as exc:
-                result.setdefault("dataviews_errors", []).append((view, str(exc)))
+                result.setdefault("dataviews_errors", []).append((view, backend_issue(exc)))
 
         try:
             path = write_connector_report(Path("output"), self.name, "cleanup", result)

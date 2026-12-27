@@ -34,6 +34,21 @@ class PipelineTests(unittest.TestCase):
             main(["doctor", "--local", "--input-dir", str(self.root), "--output-dir", str(self.root)])
             load.assert_not_called()
 
+    def test_backend_outage_preserves_replay(self):
+        from analyzer.connector.base import ConnectorConnectionError
+        backend = Mock()
+        backend.test_connection.side_effect = ConnectorConnectionError("offline")
+        client = ELKConnector(backend, ctx=self.ctx)
+        options = dict(output_dir=self.root, sources=["raw"], from_run=True, skip_template=True)
+        with self.assertRaises(ConnectorConnectionError):
+            client.ingest(**options)
+        backend.ingest_docs.assert_not_called()
+        self.assertEqual((self.run / "exports/image.vmem_netscan.json").read_text(), '[{"PID":7}]')
+        backend.test_connection.side_effect = None
+        backend.ingest_docs.return_value = {"success": 1, "errors": []}
+        self.assertEqual(client.ingest(**options)["total_ok"], 1)
+        backend.ingest_docs.assert_called_once()
+
     def test_bad_output(self):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(main(["doctor", "--local", "--output-dir", str(self.run / "net.ndjson")]), 1)

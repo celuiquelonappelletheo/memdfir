@@ -34,6 +34,17 @@ class EntityTests(unittest.TestCase):
         self.assertNotIn("memdfir.enabled", b)
         self.assertEqual(next(bulk_actions([a], "test"))["_id"], a["process.entity_id"])
 
+    def test_same_host_and_pid_in_distinct_collections(self):
+        ctx = NormalizationContext("case", "host")
+        self.put("pslist", [{"PID": 4, "PPID": 0}])
+        first = next(documents(self.files, ctx))
+        self.assertEqual(first, next(documents(self.files, ctx)))
+        self.put("handles", [{"PID": 4}])
+        second = next(documents(self.files, ctx))
+        self.assertNotEqual(first["process.entity_id"], second["process.entity_id"])
+        self.assertNotIn("memdfir.handles", first)
+        self.assertEqual(second["memdfir.handles"], 1)
+
     def test_large_capture(self):
         self.put("pslist", [{"PID": i, "PPID": int(i > 1)} for i in range(1, 10002)])
         self.put("handles", [{"PID": 1}] * 100001)

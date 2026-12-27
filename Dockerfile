@@ -3,12 +3,14 @@ WORKDIR /src
 COPY pyproject.toml README.md THIRD_PARTY.md LICENSE.md ./
 COPY LICENSES/ LICENSES/
 COPY analyzer/ analyzer/
-RUN python -m pip wheel --no-cache-dir --wheel-dir /wheels ".[image]"
+RUN python -m pip wheel --no-cache-dir --wheel-dir /wheels "pip==26.3.1" ".[image]"
 
 FROM python:3.12-slim
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
-RUN python -m venv "$VIRTUAL_ENV"
+RUN --mount=type=bind,from=build,source=/wheels,target=/wheels python -m pip install --no-cache-dir --no-index --find-links=/wheels --upgrade pip \
+    && python -m venv "$VIRTUAL_ENV" \
+    && "$VIRTUAL_ENV/bin/python" -m pip install --no-cache-dir --no-index --find-links=/wheels --upgrade pip
 ENV XDG_CACHE_HOME=/cache PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN --mount=type=bind,from=build,source=/wheels,target=/wheels python -m pip install --no-cache-dir --no-index --find-links=/wheels "memdfir[image]" && python -m pip check
 WORKDIR /work

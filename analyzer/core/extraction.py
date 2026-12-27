@@ -1,7 +1,7 @@
 """Run Volatility 3 in a separate process for each required Windows plugin."""
 from concurrent.futures import ThreadPoolExecutor
 from analyzer.diagnostics import plugin_issue, problem
-import json
+from analyzer.core.io import read_json
 import os
 from pathlib import Path
 import shutil
@@ -79,7 +79,7 @@ def plugin_plan(detectors, *, profile=None, include=None, exclude=None, config=N
     if profile not in (None, "full", "triage"):
         raise ValueError(f"Unknown profile: {profile}")
     if config is not None:
-        data = json.loads(config.read_text(encoding="utf-8-sig"))
+        data = read_json(config)
         if not isinstance(data, dict) or set(data) not in ({"plugins"}, {"exclude_plugins"}):
             raise ValueError("Config must contain exactly one key: plugins or exclude_plugins")
         values = next(iter(data.values()))
@@ -181,8 +181,7 @@ def _collect(args, destination, required, timeout, jobs, progress, counts):
                 )
             if proc.returncode:
                 raise ValueError(f"exit code {proc.returncode}")
-            with tmp.open(encoding="utf-8-sig") as stream:
-                rows = json.load(stream)
+            rows = read_json(tmp)
             if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
                 raise ValueError("expected a JSON array of records")
             if key == "info" and not rows:
@@ -193,7 +192,7 @@ def _collect(args, destination, required, timeout, jobs, progress, counts):
             if counts is not None:
                 counts[key] = count
             progress.finish(key, count)
-        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        except (ValueError, OSError, RecursionError, subprocess.TimeoutExpired) as exc:
             issue = plugin_issue(exc, log, timeout, "--offline" in args)
             message = f"{plugin}: {issue}\n  Log: {log}"
             fatal = key in TRIAGE_PLUGINS or i == 1

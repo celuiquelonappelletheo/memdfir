@@ -13,15 +13,10 @@ import textwrap
 
 from analyzer import pivots
 from analyzer.process_index import ProcessIndex
+from analyzer.core.io import read_json
 from analyzer.core.runs import case_dir, collection_profile
 from analyzer.diagnostics import investigation_issue
 from analyzer.terminal import clean, highlight, reader, render, table
-
-
-def read_json(path):
-    if path.is_symlink():
-        raise ValueError(f"Refusing symbolic link: {path.name}")
-    return json.loads(path.read_bytes())
 
 
 def details(path, default="completed"):
@@ -39,11 +34,15 @@ def details(path, default="completed"):
 
 
 def flatten(rows):
+    if not isinstance(rows, list):
+        raise ValueError("Expected a JSON array of records")
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Expected a JSON array of records")
         yield row
-        yield from flatten(row.get("__children") or [])
+        children = row.get("__children")
+        if children is not None:
+            yield from flatten(children)
 
 
 class Case:

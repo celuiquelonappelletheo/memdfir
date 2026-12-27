@@ -6,12 +6,26 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 
+def _check_depth(value, depth=0):
+    if depth >= 256:
+        raise ValueError("Excessive JSON nesting")
+    for child in value.values() if isinstance(value, dict) else value:
+        if isinstance(child, (dict, list)):
+            _check_depth(child, depth + 1)
+
+
 def read_json(path: Path | str) -> Any:
     """Load a complete Volatility JSON file."""
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"Expected a regular export file: {path.name}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        result = json.loads(path.read_bytes())
+        if isinstance(result, (dict, list)):
+            _check_depth(result)
+        return result
+    except RecursionError:
+        raise ValueError(f"Excessive JSON nesting in {path.name}") from None
 
 
 def read_ndjson(path: Path | str) -> Iterator[dict[str, Any]]:

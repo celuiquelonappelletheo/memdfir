@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 (unreleased)
+
+- Reject Kibana redirects and invalid service URLs. Avoid copying rejected evidence or server response bodies into ingestion summaries.
+- Prevent connector report collisions and reject redirected report directories.
+- Improve handling of malformed exports and update the Docker runtime installer.
+
 ## 0.3.0 (2026-12-27)
 
 - Share process summaries between `processes --enriched` and Kibana. Browse server-side blocks without loading raw artifacts into Vega. [Rebuild the entity index](docs/elastic.md#process-summaries-and-upgrades) before upgrading existing dashboards.
