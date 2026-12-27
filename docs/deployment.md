@@ -99,9 +99,22 @@ Use `--report` with `analyze` or `elk ingest`. Choose a new JSON path outside th
 
 In a wide interactive terminal, ingestion shows counts per source, elapsed time and errors. The panel counts documents in an extra local pass, then updates after each file. No documents are indexed during counting. Use `--no-progress`, redirection or Compose `-T` for line logs without the extra pass.
 
-## Container registry preparation
+## Private container registry
 
-Build locally today. The [disabled GHCR template](ghcr.yml.example) is outside the workflows directory and cannot publish an image. Before enabling it, resolve redistribution rights, configure the ghcr-release environment and review the [GitHub publishing guide](https://docs.github.com/en/actions/use-cases-and-examples/publishing-packages/publishing-docker-images). The template targets a manually selected version tag and checks the package version before pushing. It does not publish a latest tag.
+The [container workflow](../.github/workflows/container.yml) runs on stable releases in a private repository. For a previously published release, use **Actions > Private container release > Run workflow** on `main` and enter the latest stable tag, for example `v0.3.0`. Keep the GHCR package private. Check access to the `ghcr-release` environment and enable package writes for the repository. Review [licensing](../LICENSE.md) before redistribution.
+
+The workflow builds Linux AMD64 and ARM64 from the tagged source. Each image must pass an offline diagnostic and demo. Trivy reports high and critical vulnerabilities and blocks findings with a known fix. Review unresolved findings in the run log. Each platform gets a CycloneDX inventory. The release includes the multi-platform digest and a release-specific Cosign public key. The private key exists only on the runner. No public transparency log is used. Verification depends on trusting the key from the authenticated GitHub release. Save the key and digest independently.
+
+After a successful run, authenticate to GHCR using an account with package read access. Download `image-digest.txt` and `cosign.pub` from the same release. With Cosign 2.6.6, verify the digest before running it.
+
+```sh
+image=$(cat image-digest.txt)
+cosign verify --key cosign.pub --insecure-ignore-tlog "$image"
+docker pull "$image"
+docker run --rm --network none "$image" --version
+```
+
+The version tag omits the leading `v`. The `latest` tag moves with releases. Pin the verified digest for investigations. Compose continues to build locally from source.
 
 ## Extraction progress
 
