@@ -28,7 +28,7 @@ Verify the installed version without reading evidence.
 
 ```sh
 python -m pip show volatility3
-docker compose run --rm --entrypoint python memdfir -m pip show volatility3
+docker compose run --rm memdfir doctor --local
 ```
 
 ## Native CLI
@@ -101,9 +101,15 @@ In a wide interactive terminal, ingestion shows counts per source, elapsed time 
 
 ## Private container registry
 
+The public source build and the GHCR package have separate access controls. If `docker pull ghcr.io/celuiquelonappelletheo/memdfir:latest` returns `unauthorized`, use [Docker Compose](#docker-compose) or sign in with an account that can read the package. Compose builds `memdfir:dev` locally.
+
+### Maintainer workflow
+
 The [container workflow](../.github/workflows/container.yml) runs on stable releases in a private repository. For a previously published release, use **Actions > Private container release > Run workflow** on `main` and enter the latest stable tag, for example `v0.3.0`. Keep the GHCR package private. Check access to the `ghcr-release` environment and enable package writes for the repository. Review [licensing](../LICENSE.md) before redistribution.
 
 The workflow builds Linux AMD64 and ARM64 from the tagged source. Each image must pass an offline diagnostic and demo. The runtime starts from the official alpine:3.25 image and installs Python and CA certificates from Alpine. Only the build stage installs pip. The application and Volatility run in a virtual environment as UID 10001. The Dockerfile does not upgrade the base packages. Trivy scans all severities. Both architectures must pass the [image policy](../SECURITY.md#container-risk-acceptance), including checks for a complete package inventory. Rebuild with fresh base layers and an updated database before distribution. Each platform gets a CycloneDX inventory. The release includes the multi-platform digest and a release-specific Cosign public key. The private key exists only on the runner. No public transparency log is used. Verification depends on trusting the key from the authenticated GitHub release. Save the key and digest independently.
+
+### Pull and verify
 
 After a successful run, authenticate to GHCR using an account with package read access. Select the [versioned image](https://github.com/users/celuiquelonappelletheo/packages/container/memdfir/1854194747?tag=0.3.0) rather than the separate `.sig` entry. For example, pull the private 0.3.0 image with the following command.
 
@@ -121,6 +127,18 @@ docker run --rm --network none "$image" --version
 ```
 
 The version tag omits the leading `v`. The `latest` tag moves with releases. Pin the verified digest for investigations. Compose continues to build locally from source.
+
+### Analyze with the verified image
+
+In Bash, use the verified `image` variable above. Create `input/` and `output/` with the [same permissions as Compose](#docker-compose). Place the capture in `input/`.
+
+```bash
+docker run --rm --init --cap-drop ALL --security-opt no-new-privileges \
+  -v "$PWD/input:/evidence:ro" -v "$PWD/output:/work/output" -v memdfir-symbols:/cache \
+  "$image" analyze --image /evidence/capture.raw --case-id CASE-042 --host-id pc01
+docker run --rm -it --network none -v "$PWD/output:/work/output" \
+  "$image" investigate --case CASE-042
+```
 
 ## Extraction progress
 

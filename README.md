@@ -7,7 +7,7 @@ Python 3.10+ | Volatility 3 | Docker AMD64 and ARM64 | [Roadmap](ROADMAP.md) | [
 
 **Give memdfir a Windows memory image. It runs Volatility 3, ranks suspicious activity and shows the evidence behind each alert.** Investigate in your terminal or send the results to Elasticsearch and Kibana for your team.
 
-[Quick start](#quick-start) · [Local CLI](#local-investigation) · [ELK pipeline](#team-investigation-with-elk) · [Docker](docs/deployment.md#docker-compose) · [Detector reference](docs/reference.md) · [Safe handling](SECURITY.md)
+[Quick start](#quick-start) · [Local CLI](#local-investigation) · [ELK pipeline](#team-investigation-with-elk) · [Docker](#quick-start) | [Prebuilt image](#prebuilt-docker-image) · [Detector reference](docs/reference.md) · [Safe handling](SECURITY.md)
 
 | Starting point | What to run |
 | --- | --- |
@@ -19,7 +19,60 @@ Python 3.10+ | Volatility 3 | Docker AMD64 and ARM64 | [Roadmap](ROADMAP.md) | [
 
 ## Quick start
 
-After installation, run `memdfir` or `docker compose run --rm memdfir` to see the command overview. Use `memdfir --help` for the full reference.
+**Start with Docker Compose** for a local investigation. You need Git and Docker with Linux containers and Compose v2. Python and Volatility 3 run inside the container. No registry login or Elastic stack is required.
+
+Prefer another route? [Install Python locally](#install-for-real-captures) or [use the prebuilt image](#prebuilt-docker-image) if you have access to `ghcr.io/celuiquelonappelletheo/memdfir:latest`.
+
+### 1. Build and check the container
+
+![Install memdfir from source and check Python, Volatility and filesystem access](docs/media/install.gif)
+
+```sh
+git clone https://github.com/celuiquelonappelletheo/memdfir.git
+cd memdfir
+mkdir input
+mkdir output
+docker compose build
+docker compose run --rm memdfir doctor --local
+```
+
+On Linux, give UID 10001 read access to the evidence and write access to `output/` before running the checks. [Volume setup](docs/deployment.md#docker-compose)
+
+### 2. Try a case without a memory dump
+
+![Investigate a suspicious listener and trace port 3389 to demo.exe, PID 4242](docs/media/demo.gif)
+
+```sh
+docker compose run --rm memdfir detect --input-dir examples/demo --detector network_suspicious --case-id DEMO
+docker compose run --rm memdfir investigate --case DEMO --input-dir examples/demo network --pid 4242
+```
+
+Expect one high-severity finding. The [synthetic NetScan record](examples/demo/image.vmem_netscan.json) shows `demo.exe` listening on port 3389. The second command checks the socket owner without running detection again.
+
+### 3. Analyze your own capture
+
+Place `capture.raw` and any companion files in `input/`. Run from the same directory as `compose.yaml`.
+
+```sh
+docker compose run --rm memdfir analyze --image /evidence/capture.raw --case-id CASE-042 --host-id pc01
+docker compose run --rm memdfir investigate --case CASE-042
+```
+
+Volatility runs automatically and may download symbols. Compose mounts `input/` read-only at `/evidence` and saves results under `output/` on your host. [Send results to ELK](docs/deployment.md#team-pipeline-with-docker).
+
+### Prebuilt Docker image
+
+**GHCR access required.** Anonymous pulls currently return `unauthorized`. Use the [source build above](#quick-start) if you do not have package access. With an authorized Docker login, try the bundled demo without cloning the repository.
+
+```sh
+docker pull ghcr.io/celuiquelonappelletheo/memdfir:latest
+docker run --rm --network none ghcr.io/celuiquelonappelletheo/memdfir:latest --version
+docker run --rm --network none ghcr.io/celuiquelonappelletheo/memdfir:latest detect --input-dir examples/demo --detector network_suspicious
+```
+
+The demo container is disposable. For real cases, [mount persistent storage and verify the image](docs/deployment.md#private-container-registry). The `latest` tag can move. Use a verified digest for repeatable investigations.
+
+### Python demo without Docker
 
 Clone the project and run the synthetic case with Python 3.10 or later. This example reads [one exported socket](examples/demo/image.vmem_netscan.json) and needs no package installation or server.
 
@@ -63,12 +116,7 @@ python -m pip install ".[image]"
 memdfir list
 ```
 
-**Docker** · Use Linux containers. Put your capture and any VMware companion files in `input/`. Make `output/` writable by container UID 10001. [Docker setup and volumes](docs/deployment.md#docker-compose)
-
-```sh
-docker compose build
-docker compose run --rm memdfir analyze --image /evidence/capture.raw --case-id CASE-042 --host-id pc01
-```
+**Docker** users can follow the [Compose quick start](#quick-start) instead.
 
 ## Check your installation
 
@@ -146,14 +194,6 @@ home
 To compare modules across processes, try `dll kernel32.dll`. For team investigations, select a PID on the [Kibana Process pivot dashboard](docs/elastic.md#process-pivot) or type `kibana` in the process view to print the corresponding KQL filter.
 
 At the prompt, use `detectors` and `plugins` to list results, then `detector network_suspicious` or `plugin netscan` to inspect them. Try `findings --severity high`, `processes --suspicious` or `search "powershell"`. Use `next` and `prev` to page through results, then `back` to restore the previous view and its filters. Type `help` for the command list, `plugin --help` for examples or `exit` to leave. [Browse previous runs, filter by PID and export NDJSON](docs/investigate.md). These commands read saved results without rerunning Volatility or connecting to ELK.
-
-### Prebuilt Docker image
-
-With [private registry access](docs/deployment.md#private-container-registry), run the Linux AMD64 or ARM64 image with Volatility 3 included.
-
-```sh
-docker run --rm --network none ghcr.io/celuiquelonappelletheo/memdfir:0.3.0 --version
-```
 
 ## Team investigation with ELK
 
